@@ -1,0 +1,6 @@
+{
+  "name": "worker-status",
+  "version": "0.1.0",
+  "description": "Lists this session's running Codex workers above the prompt and shows its /worker setting at the right end of the footer.",
+  "types": "./types/index.d.ts"
+}
