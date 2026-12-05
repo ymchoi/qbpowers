@@ -16,7 +16,7 @@ export const KIND_COLORS: Record<Kind, Color> = {
 }
 
 export const RISE_MS = 60_000
-export const ELAPSED_COLUMNS = 4
+export const ELAPSED_COLUMNS = 7
 export const TOKEN_COLUMNS = 5
 const SAMPLE_MS = 5000
 
@@ -36,8 +36,8 @@ function elapsedText(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000))
   if (minutes < 60) return `${minutes}m`
   const hours = Math.floor(minutes / 60)
-  if (hours >= 10) return `${hours}h`
-  return `${hours}h${String(minutes % 60).padStart(2, '0')}`
+  if (hours >= 100) return `${hours}h`
+  return `${hours}h ${String(minutes % 60).padStart(2, '0')}m`
 }
 
 export function tokenText(count: number): string {
