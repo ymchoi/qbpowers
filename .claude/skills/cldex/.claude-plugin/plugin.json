@@ -1,0 +1,6 @@
+{
+  "name": "cldex",
+  "version": "0.1.0",
+  "description": "Assign Claude Code subagents to Claude or Codex from the session's cldex setting.",
+  "types": "./types/index.d.ts"
+}

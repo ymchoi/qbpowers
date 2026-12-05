@@ -1,0 +1,139 @@
+export const KINDS = {
+  hard: {
+    title: 'Hard',
+    description: 'Hard: what to do is not yet known, as with a bug of unknown cause or a design or architecture decision; or the effect, once it runs, is costly to undo; and work of that kind.',
+  },
+  'deep-review': {
+    title: 'Deep Review',
+    description: 'Deep Review: review that looks for defects, reading callers and tests. For the result of a Hard task, and for a change where a mistake is costly to undo, such as deleting or overwriting files or data, handling secrets or permissions, spending money, and changes of that kind.',
+  },
+  writing: {
+    title: 'Writing',
+    description: 'Writing: writing or changing code, tests or documents, including carrying out a decided design, however many modules it touches.',
+  },
+  general: {
+    title: 'General',
+    description: 'General: the scope is set and judgment stays inside it, as with reproduction, simple diagnosis, measurement, routine checks, and work of that kind.',
+  },
+  'light-review': {
+    title: 'Light Review',
+    description: 'Light Review: a light review (comments, tests, documents) of a code change.',
+  },
+  'slop-review': {
+    title: 'Slop Review',
+    description: 'Slop Review: a review of a code change for code that should not be there.',
+  },
+  research: {
+    title: 'Research',
+    description: 'Research: web search; research in external documents or open source.',
+  },
+  simple: {
+    title: 'Simple',
+    description: 'Simple: nothing to interpret, as with finding, reading and listing, running tests and reporting the result, a spelled-out edit in one or two files, mechanical repetition, and work of that kind.',
+  },
+  'computer-use': {
+    title: 'Computer Use',
+    description: 'Computer Use: work that operates the desktop or a browser by screen, mouse and keyboard. One such worker at a time.',
+  },
+} as const satisfies Record<Kind, { title: string; description: string }>
+
+export const WORKER_PROMPT = 'You cannot reach the user, but the agent that launched you can answer you. If you cannot go on without a decision or a fact only it can give, end your turn with the question; it will answer and you will continue from where you stopped. Otherwise decide yourself and state the assumption. End your final message with what the task asked for, the evidence for it, and anything left undone or unverified.'
+import type { ActiveSelection, Assignment, ClaudeColumn, ClaudeModel, CodexColumn, CodexModel, Effort, Kind } from '../types/index.d.ts'
+import { isCodexColumn } from './settings'
+
+
+export const CODEX_PREFIX = '[cldex] This task runs on Codex through the cldex mod. If you are a Claude model reading this, the mod did not answer: reply only "cldex did not answer; the task was not run." and do nothing else.\n\n'
+export const NONE_DENIAL = 'cldex is set to none: start no subagents and do the work yourself.'
+export const COMPUTER_DENIAL = 'A Computer Use worker is already running: one at a time. Wait for it to finish.'
+
+type RouteKind = Exclude<Kind, 'light-review' | 'slop-review'>
+export const ROUTE_KINDS = [
+  'hard', 'deep-review', 'writing', 'general', 'research', 'simple', 'computer-use',
+] as const satisfies readonly RouteKind[]
+const CODEX_MODELS = { astra: 'gpt-6.2-astra', sol: 'gpt-6.2-sol', terra: 'gpt-6.1-terra' } as const
+type CodexRoute = [keyof typeof CODEX_MODELS, Effort]
+type ClaudeRoute = [ClaudeModel, Effort]
+const CODEX_ROUTES: Record<RouteKind, Record<CodexColumn, CodexRoute>> = {
+  hard:           { 'codex-lighter': ['sol', 'xhigh'],   'codex-light': ['sol', 'max'],    codex: ['astra', 'xhigh'], 'codex-max': ['astra', 'max'] },
+  'deep-review':  { 'codex-lighter': ['sol', 'high'],    'codex-light': ['sol', 'xhigh'],  codex: ['sol', 'max'],     'codex-max': ['astra', 'xhigh'] },
+  writing:        { 'codex-lighter': ['sol', 'medium'],  'codex-light': ['sol', 'high'],   codex: ['sol', 'xhigh'],   'codex-max': ['sol', 'max'] },
+  general:        { 'codex-lighter': ['sol', 'medium'],  'codex-light': ['sol', 'high'],   codex: ['sol', 'xhigh'],   'codex-max': ['sol', 'max'] },
+  research:       { 'codex-lighter': ['sol', 'xhigh'],   'codex-light': ['sol', 'max'],    codex: ['sol', 'max'],     'codex-max': ['astra', 'max'] },
+  simple:         { 'codex-lighter': ['terra', 'high'],  'codex-light': ['sol', 'medium'], codex: ['sol', 'high'],    'codex-max': ['sol', 'xhigh'] },
+  'computer-use': { 'codex-lighter': ['terra', 'medium'],'codex-light': ['terra', 'high'], codex: ['sol', 'xhigh'],   'codex-max': ['sol', 'xhigh'] },
+}
+const CLAUDE_ROUTES: Record<RouteKind, Record<ClaudeColumn, ClaudeRoute>> = {
+  hard:           { 'claude-lighter': ['opus', 'high'],    'claude-light': ['opus', 'xhigh'],  claude: ['opus', 'max'],    'claude-max': ['fable', 'xhigh'] },
+  'deep-review':  { 'claude-lighter': ['opus', 'medium'],  'claude-light': ['opus', 'high'],   claude: ['opus', 'xhigh'],  'claude-max': ['opus', 'max'] },
+  writing:        { 'claude-lighter': ['sonnet', 'high'],  'claude-light': ['opus', 'medium'], claude: ['opus', 'high'],   'claude-max': ['opus', 'xhigh'] },
+  general:        { 'claude-lighter': ['sonnet', 'high'],  'claude-light': ['opus', 'medium'], claude: ['opus', 'high'],   'claude-max': ['opus', 'xhigh'] },
+  research:       { 'claude-lighter': ['sonnet', 'xhigh'], 'claude-light': ['opus', 'xhigh'],  claude: ['opus', 'max'],    'claude-max': ['opus', 'max'] },
+  simple:         { 'claude-lighter': ['haiku', 'max'],    'claude-light': ['sonnet', 'high'], claude: ['opus', 'medium'], 'claude-max': ['opus', 'high'] },
+  'computer-use': { 'claude-lighter': ['sonnet', 'high'],  'claude-light': ['opus', 'medium'], claude: ['opus', 'high'],   'claude-max': ['opus', 'xhigh'] },
+}
+const EQUIVALENT_CODEX_COLUMN: Record<ClaudeColumn, CodexColumn> = {
+  'claude-lighter': 'codex-lighter', 'claude-light': 'codex-light', claude: 'codex', 'claude-max': 'codex-max',
+}
+export const TIERS = { normal: 'default', fast: 'priority', ultrafast: 'ultrafast' } as const
+
+export function kindOf(type: string): Kind | undefined {
+  if (!type.startsWith('cldex:')) return undefined
+  const kind = type.slice('cldex:'.length)
+  return Object.hasOwn(KINDS, kind) ? kind as Kind : undefined
+}
+
+export function assign(selection: ActiveSelection, kind: Kind, platform: string | undefined): Assignment {
+  const { setting, speed } = selection
+  const row = kind === 'light-review' || kind === 'slop-review' ? 'general' : kind
+  if (isCodexColumn(setting)) {
+    const [model, effort] = CODEX_ROUTES[row][setting]
+    return { runner: 'codex', model: CODEX_MODELS[model], effort, tier: TIERS[speed] }
+  }
+  if (row === 'computer-use' && platform !== 'macos') {
+    const [alias, effort] = CODEX_ROUTES[row][EQUIVALENT_CODEX_COLUMN[setting]]
+    const model: CodexModel = CODEX_MODELS[alias]
+    return { runner: 'codex', model, effort, tier: 'default' }
+  }
+  const [model, effort] = CLAUDE_ROUTES[row][setting]
+  return { runner: 'claude', model, effort, tier: 'default' }
+}
+
+type WorkerPrompt = { task: string; cwd: string | null; outputSchema: Record<string, unknown> | null }
+
+export function parseWorkerPrompt(prompt: string, platform: string | undefined): WorkerPrompt | { deny: string } {
+  let cwd: string | null = null
+  let outputSchema: Record<string, unknown> | null = null
+  let task = prompt
+  while (true) {
+    const match = /^(workroot|output-schema):([^\r\n]*)(?:\r?\n|$)/.exec(task)
+    if (!match) break
+    const option = match[2]?.trim() ?? ''
+    if (match[1] === 'workroot') {
+      if (cwd !== null) return { deny: 'workroot: specify this option once.' }
+      const absolute = platform === 'windows' ? /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/i : /^\//
+      if (!absolute.test(option)) return { deny: 'workroot: use an absolute path.' }
+      cwd = option
+    } else {
+      if (outputSchema !== null) return { deny: 'output-schema: specify this option once.' }
+      try {
+        const parsed: unknown = JSON.parse(option)
+        if (!isObject(parsed)) return { deny: 'output-schema: use a JSON object on one line.' }
+        outputSchema = parsed
+      } catch {
+        return { deny: 'output-schema: use a JSON object on one line.' }
+      }
+    }
+    task = task.slice(match[0].length)
+  }
+  return { task, cwd, outputSchema }
+}
+
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function spawnPrompt(assignment: Assignment, { task, outputSchema }: WorkerPrompt): string {
+  if (assignment.runner === 'codex') return CODEX_PREFIX + task
+  return outputSchema === null ? task
+    : `${task}\n\nYour final message must be only a JSON object that conforms to this JSON Schema: ${JSON.stringify(outputSchema)}`
+}

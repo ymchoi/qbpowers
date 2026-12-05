@@ -13,7 +13,7 @@ disable-model-invocation: true
 - `/context-doc <project path> review`: run the [whole-set review](#whole-set-review).
 - Without a path, use the project an earlier `/context-doc` in this session named. If there is none, or more than one, ask the user which project.
 
-Nothing turns the skill off; it ends with the session. `rules.md` next to this file is the core of the rules below, copied without change into each project's `AGENTS.md` for sessions that never invoke the skill.
+Nothing turns the skill off. `rules.md` next to this file is the core of the rules below, copied without change into each project's `AGENTS.md` for sessions that never invoke the skill.
 
 Keep the project's documents current without being asked. Where another rule about keeping documents differs from the rules here, these decide for the project's documents.
 
@@ -28,8 +28,8 @@ A project is the directory given to the skill. Its documents are `AGENTS.md` at 
 - Does not hold: what reading the code shows (layout, file lists, dependencies), procedures and long explanations (topic documents), progress (status). There is no separate index file.
 
 `docs/status.md`, the state. Overwrite it.
-- Holds work in progress only, in the sections of the [skeleton](#set-up), each present only while it has content: Goal, Next, Running and waiting, Do not, Decisions for this unit of work.
-- Finished work leaves the file. It keeps no list of finished work and no facts that seldom change. It may point into `.temp_files/` for material of the work in progress.
+- Holds work in progress only, in the sections of the [skeleton](#set-up), each present only while it has content.
+- Finished work and facts that seldom change leave the file. It may point into `.temp_files/` for material of the work in progress.
 - Create it when work first spans more than one sitting. With no work in progress there is no status file.
 - Work too large for it gets a temporary plan document in `docs/`, with a row in the table. Its first line is `Delete this file when <condition>.` Like status, it may point into `.temp_files/`.
 
@@ -40,13 +40,13 @@ A project is the directory given to the skill. Its documents are `AGENTS.md` at 
 
 Outside the documents:
 - Evidence (worker reports, raw measurements, logs, screenshots) goes under `.temp_files/` and is disposable. `AGENTS.md` and topic documents do not point there.
-- `ref/` holds material that cannot be made again at a reasonable cost. A document says why each file, group or folder is there. It is tracked by version control, kept as it is (not rewritten, not compressed) and not counted in the budgets; its size does not matter.
+- `ref/` holds material that cannot be made again at a reasonable cost. A document says why each file, group or folder is there. It is tracked by version control, kept as it is (not rewritten, not compressed) and not counted in the budgets.
 - Scripts and inputs that will be used again go into the project's code.
 
 ## What to write
 
 - Write only what the code cannot tell and what saves an agent trial and error, work or repeated analysis: reasons, constraints, decisions, working methods, pitfalls, operating facts, the state of the work. This is the test for high value.
-- Do not write what reading the code shows. Keep no history, logs or journals of what was done.
+- Keep no history, logs or journals of what was done.
 - Before writing a sentence, picture a reader who has the code and the other documents and knows nothing of what was said in this session. If that reader would do the right thing without the sentence, do not write it. A cap that was set and then lifted, a setting changed and changed back, a plan dropped before it began, a proposal turned down, and changes of that kind leave no sentence. Proposing a dropped idea again costs the user one answer. A line about it costs every reader every time.
 - A rule is one directive and its reason: split a line that holds several directives. Do not delete a rule whose reason still holds, unless the code now holds it. A rule whose reason is the user's preference changes only when the user says so; a failure that replaces such a rule names the user's preference as its reason. That protects a standing preference, not a decision whose work has ended: delete an ended decision without asking, whoever made it. Do not mark who decided a rule or when.
 - Before deleting a decision, an instruction or a prohibition that the user did not reverse, check two things: that its work has ended, shown by the code, a command or a record and not by a plan or a merge; and that nothing in the code or the documents that remain leads a reader to do what it forbade or to miss what it required. If either fails, keep the sentence.
@@ -54,7 +54,7 @@ Outside the documents:
 - A date appears only as part of a value: the date a measurement or an external fact was true.
 - Write a guess as a guess, with the way to check it. Build no rule on a guess. Never turn a guess into a fact while tidying.
 - Write into the document the numbers and commands the reader needs in order to act (a limit to stay under, a threshold that explains a result, a command to run): a bare pointer costs a file read each time. A value the reader would meet only while reading the code stays in the code.
-- No decision log, no decision numbers. A decision that outlives the work becomes a rule with its reason in the document that owns it. Refer to a rule by a link to its section; when the section holds several rules, name the rule in a few words.
+- No decision log, no decision numbers. Refer to a rule by a link to its section; when the section holds several rules, name the rule in a few words.
 - If a document says the code does one thing and the code does another, follow the code, and fix the document in the same change. If the code breaks a rule, keep the rule and tell the user.
 - Write every document in English. Keep Korean only where English would be wrong or ambiguous, not merely less familiar. Such places are rare; when unsure, write English. This rule is for documents only: talk to the user in the user's language.
 
@@ -81,8 +81,8 @@ Sizes are `tiktoken` tokens, encoding `o200k_base`. The limits are ceilings, not
 
 ## Checks
 
-- Run the [check script](#check-script) at the end of every unit of work, even when no document changed (a code change can break a path a document names), and after setting up, restructuring, compressing or splitting.
-- A worker that did not write the text reviews what the script cannot judge, only at these times: a document is compressed or split (against its earlier version); the [whole set](#whole-set-review), on restructuring, when the total limit forces compression, and on `review`. Ordinary document changes get only the script.
+- Run the [check script](#check-script) at the end of every unit of work, even when no document changed (a code change can break a path a document names).
+- A worker that did not write the text reviews what the script cannot judge, only where a procedure below calls for it. Ordinary document changes get only the script.
 
 ## Set up
 
@@ -92,7 +92,7 @@ Sizes are `tiktoken` tokens, encoding `o200k_base`. The limits are ceilings, not
 
 When status is created later, add its link line to `AGENTS.md`; when it is deleted, remove the line. Status has no row in the table: the link line is its entry.
 
-`AGENTS.md` skeleton (the status line only while status exists, the budget line only when the budget is not the default, the rule block last so that nothing else falls into its section):
+`AGENTS.md` skeleton (the rule block last so that nothing else falls into its section):
 
 ```
 # <Project name>
@@ -117,7 +117,7 @@ Document budget: <N> tokens
 <the contents of rules.md, from its heading `## Document rules` to its end>
 ```
 
-`docs/status.md` skeleton (leave out empty sections):
+`docs/status.md` skeleton:
 
 ```
 # Status
@@ -167,11 +167,11 @@ Commit only when the user asks.
 
 ## Compress, split or hand over
 
-First remove history, what the code shows, duplicates (keep the owner and link to it), rules whose reason no longer holds, and decisions that have ended and pass the deletion check in [What to write](#what-to-write). Then shorten what remains without losing a condition or an exception.
+First remove history, what the code shows, duplicates (keep the owner and link to it), rules whose reason no longer holds, and decisions that have ended and pass the deletion check in [What to write](#what-to-write). Then shorten what remains without losing a condition or an exception. The limits and the sizes to reach are in [Size](#size).
 
-- `AGENTS.md` or status over 5,000: compress it under 4,000. If only high-value content remains and compression would cost some of it, hand content over to topic documents.
-- A topic document over 5,000: compress it under 4,000. If that would cost high-value content, split it into two or more documents.
-- The total over its limit: compress topic documents until the total is under 80% of the limit. If that cannot be done without losing high-value content, do not cut: report it, and the user decides.
+- `AGENTS.md` or status over its limit: compress it. If only high-value content remains and compression would cost some of it, hand content over to topic documents.
+- A topic document over its limit: compress it. If that would cost high-value content, split it into two or more documents.
+- The total over its limit: compress topic documents. If that cannot be done without losing high-value content, do not cut: report it, and the user decides.
 
 Who does it:
 - Before the work starts, keep the earlier version for the reviewer: a version-control revision if the document is committed unchanged, otherwise a copy under `.temp_files/`.
@@ -208,16 +208,8 @@ The reviewer fixes what evidence decides and settles the rest, as in [Restructur
 python .claude/skills/context-doc/scripts/check_docs.py <project directory>
 ```
 
-Run it with a Python that has `tiktoken`, giving the script's path from the repository root. Its result does not depend on the working directory. It exits 1 when a check fails and 0 otherwise.
+Run it with a Python that has `tiktoken`, giving the script's path from the repository root. Its result does not depend on the working directory.
 
-It checks:
-1. Size: each document at most 5,000 tokens, the total at most the budget, and a `Document budget:` line in the form `Document budget: <N> tokens`.
-2. Document table: every Markdown file directly in `docs/` is linked from `AGENTS.md`, every relative link in `AGENTS.md` resolves, and `docs/` has no Markdown file in a subfolder.
-3. Links: every relative Markdown link in the documents resolves to a file and, with a fragment into Markdown, to a heading. Links into the project's documents from Markdown files elsewhere in the repository are checked the same way.
-4. Paths: a path named in backticks or in a shell code block exists (text with a slash whose first segment exists at the repository root or in the project; placeholders, patterns and URLs are skipped; the rule block is not checked).
-5. Temporary paths: `AGENTS.md` and topic documents do not refer to anything under `.temp_files/`. Status and a temporary plan document may.
-6. Rule block: the `## Document rules` section of `AGENTS.md` equals `rules.md`.
-
-It does not check external URLs, the contents of `ref/`, or prose quality. Its output is a table of token counts per document and the total against the budget, then the problems grouped by check, with file and line. Without a `.git` above the project it skips the inbound links and says so.
+It checks sizes, the document table, links, named paths, references to `.temp_files/` and the rule block, and reports each problem with its file and line. It does not check external URLs, the contents of `ref/`, or prose quality.
 
 Fix what it reports. A size failure follows the timing in [Size](#size). When the rule block differs, copy `rules.md` over the section again: the block is never edited inside a project. Write a path that exists only at run time with a placeholder (`<work_dir>/pages/`), which the path check skips.

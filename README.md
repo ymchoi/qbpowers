@@ -1,16 +1,16 @@
 # qbpowers
 
-매일 쓰는 스킬을 모아 둔 저장소다. 각 스킬에는 Claude Code용과 Codex용이 있다. 필요한 것만 골라 자기 프로젝트에 복사해 써라.
+매일 쓰는 스킬을 모아 둔 저장소다. 필요한 것만 골라 자기 프로젝트에 복사해 써라.
 
 | 스킬 | 하는 일 |
 |---|---|
-| [worker](#worker) | 메인 에이전트가 작업을 나누어 다른 에이전트에게 맡긴다. |
+| [cldex](#cldex) | 메인 에이전트가 일을 종류별로 나누어 Claude 워커나 Codex 워커에게 맡긴다. |
 | [context-doc](#context-doc) | 대화 내용이 압축된 뒤에도 에이전트가 작업을 이어 가도록 자동으로 프로젝트 문서를 관리한다. |
 | [freeze](#freeze) | `.temp_files/` 밖의 파일을 만들거나 고치거나 지우지 못하게 한다. |
 | [grill-me](#grill-me) | 사용자가 하려는 일을 에이전트가 제대로 이해할 때까지 사용자에게 한 번에 하나씩 질문한다. |
 | [wait-what](#wait-what) | 직전 답변을 쉬운 한국어로 다시 설명하도록 한다. |
 
-스킬은 명령을 직접 입력할 때만 실행된다. 아래 사용 예는 Claude Code 기준이다. Codex에서는 `$<skill>`로 호출한다.
+스킬은 명령을 직접 입력할 때만 실행된다.
 
 ```
 AGENTS.md, CLAUDE.md   개인 프로젝트에서 쓰는 규칙. 참고용이다. 위의 스킬들과 함께 쓰면 좋다.
@@ -18,82 +18,69 @@ AGENTS.md, CLAUDE.md   개인 프로젝트에서 쓰는 규칙. 참고용이다.
 
 설치는 [아래 안내](#설치)를 따른다.
 
-## worker
+## cldex
 
-`/worker`를 입력하면 Claude 메인 에이전트는 세션이 끝날 때까지 일을 적절하게 워커에게 맡긴다. Claude는 사용자와 대화하며 일을 조율하고, 워커가 실제 작업을 한다.
+`/cldex`로 설정을 고르면 Claude 메인 에이전트는 그 세션에서 일을 종류별로 나누어 워커에게 맡긴다. Claude는 사용자와 대화하며 일을 조율하고, 워커가 실제 작업을 한다.
 
-Claude 워커는 `opus`, `sonnet`, `haiku`, `fable` 서브에이전트다. Codex 워커는 codex CLI로 비대화형으로 실행하는 `astra`(`gpt-6.2-astra`), `sol`(`gpt-6.2-sol`), `terra`(`gpt-6.1-terra`)다. 화면을 조작하는 Computer Use는 Codex 워커에게만 맡긴다.
+Claude 워커는 `opus`, `sonnet`, `haiku`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`, `sol`, `terra`다.
 
-### 워커 선택
-
-`/worker` 뒤에는 `claude`나 `codex` 중 한 계열을 적는다. 계열 이름에 `-lighter`, `-light`, `-max`를 붙이면 단계를 바꾼다. 붙이지 않으면 그 계열의 기본 단계를 쓴다. `/worker`만 입력하면 `codex`를 쓴다. 권장하는 설정도 `codex`다.
+### 설정
 
 ```
-/worker # /worker codex와 같다
-/worker claude-lighter
-/worker claude-light
-/worker claude
-/worker claude-max
-/worker codex-lighter [fast|ultrafast]
-/worker codex-light [fast|ultrafast]
-/worker codex [fast|ultrafast] # 이것을 사용하는 것을 추천한다.
-/worker codex-max [fast|ultrafast]
-/worker none # 워커를 사용하지 않는다. Claude가 워커를 쓰지 않고 메인 에이전트에서 직접 일한다.
+/cldex # 설정을 고르는 창을 연다.
+/cldex <claude|codex>[-lighter|-light|-max] [fast|ultrafast] # codex-light를 추천한다.
+/cldex none # 워커를 쓰지 않는다. 메인 에이전트가 직접 일한다.
+/cldex off # cldex를 끈다. Claude Code의 평소 서브에이전트를 쓴다.
 ```
 
-각 계열에는 `lighter`, `light`, 기본, `max`의 네 단계가 있다. 가벼운 단계에서는 작은 모델을 더 많이 쓰거나 effort를 낮춘다. 높은 단계로 갈수록 큰 모델이나 높은 effort를 더 많이 쓴다. 
+`codex` 계열의 설정 뒤에는 `fast`나 `ultrafast` 중 하나를 붙일 수 있다. 생략하면 표준 속도로 실행한다. `claude` 계열은 속도 옵션을 받지 않는다.
 
-`codex` 계열의 모든 설정 뒤에는 `fast`나 `ultrafast` 중 하나를 붙일 수 있다. 생략하면 표준 속도로 실행한다. `claude` 계열은 속도 옵션을 받지 않는다.
-
-설정은 세션이 끝날 때까지 유지된다. 마지막으로 입력한 `/worker`가 적용된다.
+설정은 그 세션에만 적용되고, 마지막으로 고른 설정을 따른다. 새 세션은 cldex가 꺼진 상태로 시작한다.
 
 ### 작업별 모델과 effort
 
-사용자가 worker 스킬을 실행하면 그 후로는 Claude는 워커에게 시킬 작업 종류에 맞는 모델과 effort를 고른다.
+cldex를 켜면 Claude는 워커에게 시킬 일의 종류를 고르고, cldex가 그 종류에 맞는 모델과 effort를 정한다.
 
-무엇을 해야 할지 아직 모르는 일은 어려운 일로 본다. 원인을 모르는 버그나 설계·구조 결정이 여기에 속한다. 실행한 뒤 되돌리는 데 큰 비용이 드는 일도 여기에 속한다.
+| 종류 | 하는 일 |
+|---|---|
+| Hard | 무엇을 해야 할지 아직 모르는 일. 원인을 모르는 버그, 설계·구조 결정, 실행한 뒤 되돌리는 데 큰 비용이 드는 일이 여기에 속한다. |
+| Deep Review | 변경된 코드를 호출하는 곳과 테스트까지 읽으며 결함을 찾는 리뷰. Hard의 결과와, 잘못되면 되돌리는 데 큰 비용이 드는 변경에 쓴다. 파일이나 데이터를 지우거나 덮어쓰는 변경, 비밀정보나 권한을 다루는 변경, 돈을 쓰는 변경이 해당한다. |
+| Writing | 코드·테스트·문서를 쓰거나 고치는 일. 이미 정한 설계를 구현하는 일은 여러 모듈을 고쳐도 여기에 속한다. |
+| General | 범위가 정해져 있고 그 안에서 판단하는 일. 버그 재현, 간단한 진단, 측정, 일상적인 점검이 여기에 속한다. |
+| Light Review | 코드 변경의 가벼운 리뷰. General과 같은 모델을 쓴다. |
+| Slop Review | 코드 변경에서 필요 없는 코드를 찾는 리뷰. General과 같은 모델을 쓴다. |
+| Research | 웹 검색과 외부 문서·오픈소스 조사. |
+| Simple | 해석할 여지가 없는 일. 찾기와 읽기, 목록 만들기, 테스트 실행과 결과 보고, 한두 파일의 내용이 정해진 수정, 기계적인 반복이 여기에 속한다. |
+| Computer Use | 화면과 마우스, 키보드로 데스크톱이나 브라우저를 다루는 일. 한 번에 하나만 실행한다. |
 
-깊은 리뷰는 변경된 코드를 호출하는 곳과 테스트까지 읽으며 결함을 찾는 일이다. 어려운 일의 결과와 잘못되면 되돌리는 데 큰 비용이 드는 변경에 쓴다. 파일이나 데이터를 지우거나 덮어쓰는 변경, 비밀정보나 권한을 다루는 변경, 돈을 쓰는 변경 등이 해당한다.
-
-코드·테스트·문서를 쓰거나 고치는 일은 작성으로 본다. 이미 정한 설계를 구현하는 일은 여러 모듈을 고쳐도 작성에 속한다. 일반 작업은 범위가 정해져 있고 그 안에서 판단하는 일이다. 버그 재현, 간단한 진단, 측정, 일상적인 점검, 코드 변경의 가벼운 리뷰와 필요 없는 코드를 찾는 리뷰가 여기에 속한다.
-
-해석할 여지가 없는 일은 단순 작업으로 본다. 찾기와 읽기, 목록 만들기, 테스트 실행과 결과 보고, 한두 파일의 내용이 정해진 수정, 기계적인 반복이 여기에 속한다. 조사는 웹 검색과 외부 문서·오픈소스 조사를 말한다. Computer Use는 한 번에 하나만 실행한다.
+`claude` 계열에서 Computer Use는 macOS에서만 Claude 워커가 맡는다. 다른 OS에서는 같은 단계의 `codex` 계열 설정에 따라 Codex 워커가 맡는다.
 
 #### Claude 워커 중심
 
 | 일 | claude-lighter | claude-light | claude | claude-max |
 |---|---|---|---|---|
-| 어려운 일 | opus high | opus xhigh | opus max | fable xhigh |
-| 깊은 리뷰 | opus medium | opus high | opus xhigh | opus max |
-| 코드·테스트·문서 작성 | sonnet high | opus medium | opus high | opus xhigh |
-| 일반 작업 | sonnet high | opus medium | opus high | opus xhigh |
-| 조사 | sonnet xhigh | opus xhigh | opus max | opus max |
-| 단순 작업 | haiku max | sonnet high | opus medium | opus high |
-| Computer Use | terra medium | terra high | sol xhigh | sol xhigh |
+| Hard | opus high | opus xhigh | opus max | fable xhigh |
+| Deep Review | opus medium | opus high | opus xhigh | opus max |
+| Writing | sonnet high | opus medium | opus high | opus xhigh |
+| General | sonnet high | opus medium | opus high | opus xhigh |
+| Research | sonnet xhigh | opus xhigh | opus max | opus max |
+| Simple | haiku max | sonnet high | opus medium | opus high |
+| Computer Use (macOS) | sonnet high | opus medium | opus high | opus xhigh |
+| Computer Use (다른 OS) | terra medium | terra high | sol xhigh | sol xhigh |
 | 메인 세션 Claude 권장 모델·effort | opus xhigh | opus xhigh | fable xhigh | fable max |
 
 #### Codex 워커만 사용
 
-| 일 | codex-lighter | codex-light | codex (추천) | codex-max |
+| 일 | codex-lighter | codex-light (추천) | codex | codex-max |
 |---|---|---|---|---|
-| 어려운 일 | sol xhigh | sol max | astra xhigh | astra max |
-| 깊은 리뷰 | sol high | sol xhigh | sol max | astra xhigh |
-| 코드·테스트·문서 작성 | sol medium | sol high | sol xhigh | sol max |
-| 일반 작업 | sol medium | sol high | sol xhigh | sol max |
-| 조사 | sol xhigh | sol max | sol max | astra max |
-| 단순 작업 | terra high | sol medium | sol high | sol xhigh |
+| Hard | sol xhigh | sol max | astra xhigh | astra max |
+| Deep Review | sol high | sol xhigh | sol max | astra xhigh |
+| Writing | sol medium | sol high | sol xhigh | sol max |
+| General | sol medium | sol high | sol xhigh | sol max |
+| Research | sol xhigh | sol max | sol max | astra max |
+| Simple | terra high | sol medium | sol high | sol xhigh |
 | Computer Use | terra medium | terra high | sol xhigh | sol xhigh |
 | 메인 세션 Claude 권장 모델·effort | opus xhigh | opus xhigh | fable xhigh | fable max |
-
-### 메인 에이전트의 모델
-
-메인 에이전트는 사용자와 대화하는 Claude다. 각 표 마지막의 '메인 세션 Claude 권장 모델·effort'는 이 메인 에이전트를 위한 추천이다. 워커에 배정되는 모델이 아니며 꼭 따라야 하는 조건도 아니다. 메인 에이전트는 주로 일을 조율하므로 워커보다 토큰을 훨씬 적게 쓴다.
-
-### 워커 상태 표시
-
-worker와 같은 프로젝트에 [worker-status](.claude/skills/worker-status/)를 설치하면 Claude Code 화면에서 워커 상태를 볼 수 있다. 프롬프트 위에는 이 세션에서 실행 중인 Codex 워커가 나온다. 화면 아래 오른쪽에는 지금 적용 중인 `/worker` 설정이 나온다.
-
-![worker-status 화면](assets/worker-status.png)
 
 ## context-doc
 
@@ -152,15 +139,13 @@ Claude는 질문마다 추천 답과 짧은 이유를 제시한다. 추천할 �
 
 본인이 쓰는 에이전트에게 이 저장소를 알려주고, 본인의 환경에 맞게 설치해달라고 부탁하자. 요새는 다 이렇게 한다.
 
-- worker와 worker-status는 프로젝트의 `.claude/skills/`에 실제 파일로 둔다. `~/.claude/skills/`에 두거나 심볼릭 링크로 연결하면 동작하지 않는다.
-- worker는 프로젝트 루트에 Python 3.14로 만든 `.venv`가 필요하다.
-- Codex 워커를 쓰려면 codex CLI에 로그인하고 `~/.codex/config.toml`에 `sandbox_mode = "workspace-write"`를 넣는다. 프로젝트는 git 저장소여야 한다.
+- cldex는 프로젝트의 `.claude/skills/cldex/`나 `~/.claude/skills/cldex/`에 폴더째 둔다. Claude Code는 그 위치의 cldex를 스스로 불러온다.
+- cldex를 쓰려면 Claude Code가 쓰는 PATH에 Node 26이 있어야 한다.
+- Codex 워커를 쓰려면 같은 PATH에 로그인한 codex CLI가 있어야 하고, `~/.codex/config.toml`에 `sandbox_mode = "workspace-write"`를 넣는다. Windows에서는 `codex.cmd`가 아닌 `codex.exe`여야 한다.
 - context-doc을 쓰려면 프로젝트의 Python 환경에 `tiktoken`을 설치한다.
-- worker의 리뷰 워커는 프로젝트 `AGENTS.md`의 `## Comments` 절과 `## Code Changes` 절을 기준으로 검토한다. 이 두 절이 없으면 이 저장소의 [AGENTS.md](AGENTS.md)에서 복사해 넣는다.
+- cldex의 리뷰 워커는 프로젝트 `AGENTS.md`의 `## Comments` 절과 `## Code Changes` 절을 기준으로 검토한다. 이 두 절이 없으면 이 저장소의 [AGENTS.md](AGENTS.md)에서 복사해 넣는다.
 - 내 환경에서는 이름을 붙여 띄운 서브에이전트가 지정한 effort를 무시했고, 결과도 4,000자에서 잘렸다. 그래서 [CLAUDE.md](CLAUDE.md)는 서브에이전트에 이름을 붙이지 못하게 한다.
-
-[general-purpose.md](.claude/agents/general-purpose.md)는 worker와 별개로 골라 쓰는 에이전트 파일이다. 넣으면 종류를 지정하지 않고 띄운 서브에이전트가 Opus로 실행된다.
 
 ## 라이선스
 
-`context-doc`, `freeze`, `wait-what`, `worker`의 두 버전과 나머지 파일은 [Unlicense](LICENSE)에 따라 퍼블릭 도메인으로 공개한다. `grill-me`의 Claude Code용과 Codex용은 모두 [mattpocock/skills](https://github.com/mattpocock/skills)의 스킬을 고친 것으로 원래의 MIT 라이선스를 따른다. 고지는 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)에 있고, grill-me를 복사해 쓸 때는 이 고지도 함께 둔다.
+grill-me와 wait-what을 뺀 모든 파일은 [Unlicense](LICENSE)(퍼블릭 도메인)로 공개한다. 이 두 스킬은 [mattpocock/skills](https://github.com/mattpocock/skills)의 스킬을 고친 것이라 MIT 라이선스를 따른다. 두 스킬을 복사해 쓸 때는 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)의 고지도 함께 둔다.

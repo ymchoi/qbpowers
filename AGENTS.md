@@ -8,7 +8,7 @@
 - Before deleting files or stopping processes or databases, check that they belong to the current work. Do not judge by names, prefixes or old PIDs alone; if another session or the user might be using them, ask first.
 
 ## Git
-- Commit only when the user asks.
+- Commit only when the user asks, with the commit message in Korean.
 
 ## Interpreting and Answering User Requests
 - If a request seems mistaken or a simpler approach exists, say so briefly, with the reason.

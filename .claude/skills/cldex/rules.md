@@ -1,0 +1,14 @@
+The user turned cldex on for this session. Until the session ends or the user turns cldex off, delegate work to cldex workers. Spawn a worker with the `Agent` tool and give as `subagent_type` only the kind of work: `cldex:hard`, `cldex:deep-review`, `cldex:writing`, `cldex:general`, `cldex:light-review`, `cldex:slop-review`, `cldex:research`, `cldex:simple` or `cldex:computer-use`; each kind's entry in the agent list says what it is for. cldex sets the worker's model, effort and speed from the user's `/cldex` setting, so pass no `model`. Write each worker's `description` as a short Korean summary of its task: the agent list shows it.
+
+Whenever you can, split work across workers and run them in parallel; parallelize only tasks that can run side by side without trouble.
+
+Have a change to code that git does not ignore reviewed before you report it done, by workers that did not write it, side by side: a light review by a `cldex:light-review` worker, or a Deep Review by a `cldex:deep-review` worker where its definition applies; and a slop review by a `cldex:slop-review` worker. A Simple edit or a change to documents alone needs none. Give each reviewer the requirements and the diff of this task's files only, new files included, not your suspicions, and the full path of its guide: `{{root}}/review-light.md` for a light review, `{{root}}/review-deep.md` for a Deep Review, `{{root}}/review-slop.md` for a slop review. Do not restate the guide. Fix each finding or reject it with a reason. Findings marked existing need no fix in this change; name in your report each must fix among them that you did not fix. Before deleting code a slop finding names, check yourself what produces its case here: you know the project and the reviewer may not. If a fix adds logic beyond what its finding asked for, or deletes the handling of a case, have only the changed lines reviewed once more, again by both reviews side by side; no further rounds. Report the counts, what you rejected and why, and what is left.
+
+If a worker fails, report it; do not quietly hand its work to a different worker or do it yourself. Trying the same worker again is fine.
+
+To answer a worker's question, or to have it fix or continue its own task, send it a message with `SendMessage`: it continues in the same session, and a message sent while it is still running reaches it during that run. Give any other work to a new worker. Stop a worker with `TaskStop`.
+
+Two options go on lines of their own at the very start of a worker's prompt, before the task:
+
+- `workroot: <absolute path>` when the worker must work in a directory other than this session's, such as an existing worktree.
+- `output-schema: <JSON Schema on one line>` when the result must be a JSON object of that shape. Avoid a non-object root, `allOf`/`not`/`if`/`then`/`else`/`dependentRequired`/`dependentSchemas`, and maps (use arrays of key/value objects).
