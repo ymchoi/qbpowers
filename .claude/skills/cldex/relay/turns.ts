@@ -1,5 +1,6 @@
-import type { ApiError, Tier, TurnFailure, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState, TurnUsage } from './api.ts'
-import { AppServer, AppServerExit, rpcObject, rpcString, type AppServerCommand, type Log } from './app-server.ts'
+import type { ApiError, CommentaryMessage, CommentaryTurn, Tier, TurnFailure, TurnPollResponse, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState, TurnUsage } from './api.ts'
+import { commentaryHistory, commentaryMessage } from './commentary.ts'
+import { AppServer, AppServerExit, AppServerRpcError, rpcObject, rpcString, type AppServerCommand, type Log } from './app-server.ts'
 import { withDeadline, type Clock } from './clock.ts'
 import { isObject, messageOf, type JsonObject } from './json.ts'
 import { RUN_RULES } from './run-rules.ts'
@@ -24,6 +25,7 @@ type Attempt = {
   unphasedText: string | null
   lastText: string | null
   fragment: { id: string; text: string } | null
+  commentary: CommentaryMessage[]
 }
 type Opened = TurnStartResponse & { server: AppServer; attempt: Attempt }
 type Archiving = { retries: AbortController; done: Promise<void> }
@@ -157,17 +159,23 @@ export class Turns {
     }
   }
 
-  async poll(id: string, holdMs: number, request: AbortSignal): Promise<TurnState | undefined> {
+  async poll(id: string, holdMs: number, request: AbortSignal): Promise<TurnPollResponse | undefined> {
     const turn = this.#byWorker.get(id)
-    if (!turn || turn.state.state === 'done' || holdMs === 0) return turn?.state
-    const waiter = new AbortController()
-    turn.waiters.add(waiter)
-    try {
-      await this.#clock.sleep(holdMs, AbortSignal.any([request, waiter.signal]))
-      return turn.state
-    } finally {
-      turn.waiters.delete(waiter)
+    if (!turn) return undefined
+    if (turn.state.state === 'running' && holdMs > 0) {
+      const waiter = new AbortController()
+      turn.waiters.add(waiter)
+      try {
+        await this.#clock.sleep(holdMs, AbortSignal.any([request, waiter.signal]))
+      } finally {
+        turn.waiters.delete(waiter)
+      }
     }
+    if (turn.state.state === 'done') return turn.state
+    const attempt = turn.attempt
+    return attempt?.id
+      ? { ...turn.state, commentary: { id: attempt.id, messages: attempt.commentary } }
+      : turn.state
   }
 
   async steer(id: string, text: string): Promise<boolean | undefined> {
@@ -175,14 +183,20 @@ export class Turns {
     if (!turn) return undefined
     const { threadId, attempt, server } = turn
     if (!threadId || !attempt?.id || attempt.ended || turn.stopping || !server) return false
+    let sent = false
     try {
       const response = await server.request('turn/steer', {
         threadId, expectedTurnId: attempt.id, input: input(text),
-      })
-      return response.turnId === attempt.id
+      }, { sent: () => { sent = true } })
+      if (response.turnId !== attempt.id) throw new Error('app-server confirmed an unexpected steer turn')
+      return true
     } catch (error) {
-      this.#log(messageOf(error))
-      return false
+      if (!sent || (error instanceof AppServerRpcError && error.code !== null &&
+          [-32700, -32600, -32601, -32602].includes(error.code))) {
+        this.#log(messageOf(error))
+        return false
+      }
+      throw error
     }
   }
 
@@ -206,16 +220,26 @@ export class Turns {
     await this.#server?.close()
   }
 
+  #appServer(): AppServer {
+    if (this.#closing) throw new AppServerExit('The relay is closing')
+    return this.#server ??= new AppServer(this.#command, this.#log,
+      (app, method, params) => this.#notify(app, method, params),
+      (app, error) => this.#exited(app, error))
+  }
+
+  async history(threadId: string, signal: AbortSignal): Promise<CommentaryTurn[]> {
+    const server = this.#appServer()
+    await server.ready
+    return commentaryHistory(await server.request('thread/read', { threadId, includeTurns: true }, { signal }))
+  }
+
   async #open(turn: Turn, request: TurnStartRequest, schema: JsonObject | undefined): Promise<Opened> {
     const archiving = request.threadId && this.#archiving.get(request.threadId)
     if (archiving) {
       archiving.retries.abort()
       await archiving.done
     }
-    if (this.#closing) throw new AppServerExit('The relay is closing')
-    const server = this.#server ??= new AppServer(this.#command, this.#log,
-      (app, method, params) => this.#notify(app, method, params),
-      (app, error) => this.#exited(app, error))
+    const server = this.#appServer()
     turn.server = server
     await server.ready
     if (turn.stopping) throw new Error('Turn stopped before thread setup')
@@ -272,7 +296,7 @@ export class Turns {
   ): Promise<Opened> {
     const attempt: Attempt = {
       id: null, ended: false, end: Promise.withResolvers<Terminal | null>(), error: null,
-      finalText: null, unphasedText: null, lastText: null, fragment: null,
+      finalText: null, unphasedText: null, lastText: null, fragment: null, commentary: [],
     }
     turn.attempt = attempt
     await server.request('turn/start', {
@@ -409,12 +433,21 @@ export class Turns {
       return
     }
     switch (method) {
-      case 'item/completed':
-        if (rpcString(params.turnId, `${method} turnId`) !== attempt.id) return
-        collectItem(attempt, rpcObject(params.item, 'completed item'))
+      case 'item/completed': {
+        const id = rpcString(params.turnId, `${method} turnId`)
+        if (id !== attempt.id) return
+        const item = rpcObject(params.item, `${method} item`)
+        collectItem(attempt, item)
+        const message = commentaryMessage(item, params.completedAtMs)
+        if (message) {
+          attempt.commentary.push(message)
+          for (const waiter of turn.waiters) waiter.abort()
+        }
         break
+      }
       case 'item/agentMessage/delta': {
-        if (rpcString(params.turnId, `${method} turnId`) !== attempt.id) return
+        const turnId = rpcString(params.turnId, `${method} turnId`)
+        if (turnId !== attempt.id) return
         const id = rpcString(params.itemId, 'agentMessage delta itemId')
         const delta = rpcString(params.delta, 'agentMessage delta')
         const text = attempt.fragment?.id === id ? attempt.fragment.text + delta : delta

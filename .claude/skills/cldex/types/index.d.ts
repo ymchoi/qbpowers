@@ -38,6 +38,7 @@ export type WorkerRun = {
 export type RelayAddress = { port: number; pid: number; token: string }
 export type TurnLease = { turnId: string; relay: RelayAddress; phase: 'slot' | 'codex' }
 export type WorkerRecord = { id: string; size: number }
+export type PromptText = { source: 'task' | 'composer' | 'coordinator'; text: string }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -54,6 +55,8 @@ declare module 'claude-code' {
       computerSpawn: boolean
       relay: RelayAddress | 'launching' | null
       lease: { readonly byId: TurnLease | null }
+      wakeText: { readonly byId: { turnId: string; text: string; prompts: PromptText[] } | null }
+      pendingPrompts: { readonly byId: PromptText[] }
     }
   }
 }

@@ -1,8 +1,8 @@
 import type { EngineInterface, TurnStepThinkingChunk } from 'claude-code'
-import { API_VERSION, isTier, TOKEN_ENV } from '../relay/api'
+import { API_VERSION, isTier, isTimestamp, TOKEN_ENV } from '../relay/api'
 import type {
-  RelayReady, SleepRequest, SlotAcquireRequest, SlotReleaseRequest, SteerRequest, TurnStartError, TurnStartRequest,
-  TurnStartResponse, TurnState,
+  CommentaryTurn, RelayReady, SleepRequest, SlotAcquireRequest, SlotReleaseRequest, SteerRequest,
+  TurnPollResponse, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState,
 } from '../relay/api'
 import type { RelayAddress } from '../types/index.d.ts'
 import { isObject } from './routing'
@@ -21,6 +21,12 @@ type ShowProgress = (text: string) => AsyncGenerator<TurnStepThinkingChunk, void
 
 export class RelayUnavailable extends Error {}
 
+type SteerOutcome = { status: 'accepted' | 'undelivered' } | { status: 'uncertain'; reason: string }
+
+function connectionRefused(error: unknown): boolean {
+  return error instanceof RelayUnavailable && error.message.includes('ECONNREFUSED')
+}
+
 export class RelayHttpError extends Error {
   constructor(readonly status: number, path: string, readonly body: unknown) {
     const detail = isObject(body) && typeof body.error === 'string' ? body.error : String(status)
@@ -28,8 +34,8 @@ export class RelayHttpError extends Error {
   }
 }
 
-export async function findRelay($: EngineInterface, signal: AbortSignal): Promise<RelayAddress> {
-  if (signal.aborted) throw signal.reason
+export async function findRelay($: EngineInterface, signal?: AbortSignal): Promise<RelayAddress> {
+  if (signal?.aborted) throw signal.reason
   if (discovery) return discovery
   const pending = discoverRelay($, signal)
   discovery = pending
@@ -44,7 +50,7 @@ export function relayAnnounced(value: RelayAddress | 'launching' | null): void {
   announcedRelay = value === 'launching' ? undefined : value
 }
 
-async function discoverRelay($: EngineInterface, signal: AbortSignal): Promise<RelayAddress> {
+async function discoverRelay($: EngineInterface, signal?: AbortSignal): Promise<RelayAddress> {
   const { value, version } = await $.state.get(RELAY)
   if (value && value !== 'launching' && await healthy($, value)) return value
   if (value === 'launching' || !(await $.state.set(RELAY, 'launching', { ifVersion: version })).isSet) {
@@ -98,9 +104,16 @@ export async function relayCall(
   }).catch((error: unknown) => {
     throw new RelayUnavailable(`the relay connection ended (${errorText(error)})`)
   })
-  const result: unknown = JSON.parse(http.text)
-  if (!http.ok) throw new RelayHttpError(http.status, path, result)
-  return result
+  if (!http.ok) {
+    let result: unknown
+    try {
+      result = JSON.parse(http.text)
+    } catch {
+      throw new RelayHttpError(http.status, path, undefined)
+    }
+    throw new RelayHttpError(http.status, path, result)
+  }
+  return JSON.parse(http.text)
 }
 
 export async function* takeSlot(
@@ -163,21 +176,34 @@ export async function* claimCodexStart(
   throw signal.reason
 }
 
-export async function readTurn($: EngineInterface, relay: RelayAddress, id: string): Promise<TurnState> {
+export async function readTurn($: EngineInterface, relay: RelayAddress, id: string): Promise<TurnPollResponse> {
   const reply = await relayCall($, relay, `/turns/${encodeURIComponent(id)}?holdMs=${HOLD_MS}`)
   if (!isTurnState(reply)) throw new Error('invalid turn status from the relay')
-  return reply
+  if (reply.state === 'done') return reply
+  const { commentary, ...running } = reply
+  return isCommentaryTurn(commentary) ? { ...running, commentary } : running
 }
 
-export async function steerTurn($: EngineInterface, relay: RelayAddress, id: string, text: string): Promise<boolean> {
+export async function readHistory($: EngineInterface, threadId: string): Promise<CommentaryTurn[]> {
+  const relay = await findRelay($)
+  const reply = await relayCall($, relay, `/threads/${encodeURIComponent(threadId)}/commentary`)
+  if (!isObject(reply) || !Array.isArray(reply.turns) || !reply.turns.every(isCommentaryTurn)) {
+    throw new Error('invalid commentary history from the relay')
+  }
+  return reply.turns
+}
+
+export async function steerTurn($: EngineInterface, relay: RelayAddress, id: string, text: string): Promise<SteerOutcome> {
   const request: SteerRequest = { text }
   try {
     const reply = await relayCall($, relay, `/turns/${encodeURIComponent(id)}/steer`, request)
     if (!isObject(reply) || typeof reply.accepted !== 'boolean') throw new Error('invalid steer reply from the relay')
-    return reply.accepted
+    return { status: reply.accepted ? 'accepted' : 'undelivered' }
   } catch (error) {
-    if (error instanceof RelayHttpError && error.status === 404) return false
-    throw error
+    if (connectionRefused(error) || (error instanceof RelayHttpError && [400, 401, 404].includes(error.status))) {
+      return { status: 'undelivered' }
+    }
+    return { status: 'uncertain', reason: `Codex 스티어 결과를 확인하지 못했습니다. ${errorText(error)}` }
   }
 }
 
@@ -188,14 +214,20 @@ export async function stopTurn($: EngineInterface, relay: RelayAddress, id: stri
       return
     } catch (error) {
       if (error instanceof RelayHttpError && (error.status === 401 || error.status === 404)) return
-      if (error instanceof RelayUnavailable && error.message.includes('ECONNREFUSED')) return
+      if (connectionRefused(error)) return
       $.ui.log(`turn stop failed: ${errorText(error)}`, { to: 'debug' })
     }
     await relayCall($, relay, '/sleep', { ms: 200 }).catch(() => undefined)
   }
 }
 
-function isTurnState(value: unknown): value is TurnState {
+function isCommentaryTurn(value: unknown): value is CommentaryTurn {
+  return isObject(value) && typeof value.id === 'string' && Array.isArray(value.messages) &&
+    value.messages.every(message => isObject(message) && typeof message.id === 'string' &&
+      typeof message.text === 'string' && isTimestamp(message.time))
+}
+
+function isTurnState(value: unknown): value is TurnState & Record<string, unknown> {
   if (!isObject(value) || typeof value.tokens !== 'number' || !Number.isSafeInteger(value.tokens) ||
     value.tokens < 0 || !isTimestamp(value.risenAt)) return false
   if (value.state === 'running') return true
@@ -207,10 +239,6 @@ function isTurnState(value: unknown): value is TurnState {
   return value.status === 'failed' && isObject(failure) &&
     ['usage_limit', 'policy', 'app_server_exit', 'no_answer', 'bad_output', 'turn_error'].some(kind => kind === failure.kind) &&
     typeof failure.message === 'string' && isTimestamp(failure.resetsAt)
-}
-
-function isTimestamp(value: unknown): value is number | null {
-  return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 8.64e15)
 }
 
 export function errorText(error: unknown): string {

@@ -148,6 +148,8 @@ export async function serveRelay(options: RelayOptions): Promise<{ port: number;
       const result = await turns.start(input)
       return json(response, result.status, result.body)
     }
+    const history = /^\/threads\/([^/]+)\/commentary$/.exec(path)
+    if (method === 'GET' && history) return json(response, 200, { turns: await turns.history(turnId(history[1]), client.signal) })
 
     const route = /^\/turns\/([^/]+)(?:\/(steer|stop))?$/.exec(path)
     if (route) {

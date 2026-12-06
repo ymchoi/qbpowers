@@ -17,8 +17,17 @@ const CLOSE_GRACE_MS = 4_000
 
 export class AppServerExit extends Error {}
 
+export class AppServerRpcError extends Error {
+  readonly code: number | null
+
+  constructor(message: string, code: unknown) {
+    super(message)
+    this.code = typeof code === 'number' ? code : null
+  }
+}
+
 type Pending = { receive: (message: JsonObject) => void; reject: (error: Error) => void }
-type RequestOptions = { signal?: AbortSignal; received?: (result: JsonObject) => void }
+type RequestOptions = { signal?: AbortSignal; received?: (result: JsonObject) => void; sent?: () => void }
 
 export function rpcObject(value: unknown, field: string): JsonObject {
   if (!isObject(value)) throw new Error(`Invalid app-server ${field}: expected an object`)
@@ -124,7 +133,7 @@ export class AppServer {
   request(method: string, params?: JsonObject, options: RequestOptions = {}): Promise<JsonObject> {
     return new Promise((resolve, reject) => {
       const id = ++this.#lastId
-      const { signal, received } = options
+      const { signal, received, sent } = options
       const clear = () => {
         this.#pending.delete(id)
         signal?.removeEventListener('abort', abort)
@@ -144,7 +153,7 @@ export class AppServer {
           try {
             if (message.error !== undefined) {
               const error = rpcObject(message.error, `${method} error`)
-              throw new Error(`${method}: ${rpcString(error.message, 'error message')}`)
+              throw new AppServerRpcError(`${method}: ${rpcString(error.message, 'error message')}`, error.code)
             }
             const result = rpcObject(message.result, `${method} result`)
             received?.(result)
@@ -158,6 +167,7 @@ export class AppServer {
       signal?.addEventListener('abort', abort, { once: true })
       try {
         this.#write({ id, method, params })
+        sent?.()
       } catch (error) {
         clear()
         reject(error)

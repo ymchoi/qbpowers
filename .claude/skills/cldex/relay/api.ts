@@ -1,4 +1,4 @@
-export const API_VERSION = 2
+export const API_VERSION = 9
 export const WORKER_CAP = 32
 export const TOKEN_ENV = 'CLDEX_RELAY_TOKEN'
 
@@ -46,6 +46,13 @@ export type TurnFailure = { kind: FailureKind; message: string; resetsAt: number
 
 export type TurnUsage = { tokens: number; risenAt: number | null }
 
+export type CommentaryMessage = { id: string; time: number | null; text: string }
+export type CommentaryTurn = { id: string; messages: CommentaryMessage[] }
+
+export function isTimestamp(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 8.64e15)
+}
+
 export type TurnState = TurnUsage &
   (
     | { state: 'running' }
@@ -53,6 +60,10 @@ export type TurnState = TurnUsage &
     | { state: 'done'; status: 'interrupted'; text: string | null }
     | { state: 'done'; status: 'failed'; failure: TurnFailure; text: string | null }
   )
+
+export type TurnPollResponse =
+  | (Extract<TurnState, { state: 'running' }> & { commentary?: CommentaryTurn })
+  | Extract<TurnState, { state: 'done' }>
 
 export type SteerRequest = { text: string }
 export type SteerResponse = { accepted: boolean }
