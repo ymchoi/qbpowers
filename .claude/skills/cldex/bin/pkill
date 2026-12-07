@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+import { run } from '../relay/kill-guard.ts'
+
+process.exitCode = run('pkill', process.argv.slice(2))

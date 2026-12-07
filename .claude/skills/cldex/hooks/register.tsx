@@ -3,7 +3,7 @@ import type {
   TurnStepChunk, TurnStepInput, TurnStepResult, TurnStepThinkingChunk,
 } from 'claude-code'
 import type { TurnState } from '../relay/api'
-import type { Column, PromptText, Selection, Setting, TurnLease, Worker } from '../types/index.d.ts'
+import type { Column, Kind, PromptText, Selection, Setting, TurnLease, Worker } from '../types/index.d.ts'
 import { refreshMessages, registerMessages, selectWorker, updateMessages } from './messages'
 import {
   claudeRise, displayModel, EFFORT_COLORS, ELAPSED_COLUMNS, KIND_COLORS, MODEL_COLORS, RISE_MS, speedWord, TOKEN_COLUMNS,
@@ -16,7 +16,8 @@ import {
   RelayUnavailable, startTurn, steerTurn, stopTurn, takeSlot,
 } from './relay-client'
 import {
-  assign, COMPUTER_DENIAL, kindOf, KINDS, NONE_DENIAL, parseWorkerPrompt, ROUTE_KINDS, spawnPrompt, TIERS, WORKER_PROMPT,
+  assign, COMPUTER_DENIAL, kindOf, KINDS, NONE_DENIAL, OFF_DENIAL, parseWorkerPrompt, resumedAssignment, ROUTE_KINDS, spawnPrompt,
+  TIERS, WORKER_PROMPT,
 } from './routing'
 import {
   isActive, isCodexColumn, isOn, isSetting, isSpeed, OFF, parseSelection, selectedText, SETTING_GROUPS, SETTINGS, SPEEDS,
@@ -39,6 +40,12 @@ const SETTING_TITLE = '설정'
 const SPEED_TITLE = '속도'
 const VIEW_MESSAGE_TOAST = { place: 'bar', key: 'cldex-worker-message' } as const
 const STOPPED_WORKER_MESSAGE = '워커가 중지되었거나 종료되어 메시지를 보내지 못했습니다.'
+const BAND_REFUSALS: Record<Refused['refused'], string> = {
+  runner: 'cldex 설정이 다른 러너로 바뀌어 메시지를 보내지 않았습니다.',
+  off: 'cldex가 꺼져 있어 메시지를 보내지 않았습니다.',
+  none: 'cldex 설정이 none이라 메시지를 보내지 않았습니다.',
+  'computer-use': '다른 Computer Use 워커가 실행 중이라 메시지를 보내지 않았습니다.',
+}
 const DEFAULT_SETTING = SETTING_GROUPS[0][0]
 const CURRENT_MARK = '● 현재'
 const SETTING_MESSAGES = {
@@ -59,6 +66,7 @@ const ASSIGNMENT_COLUMNS = FRAME_COLUMNS + Math.max(...['macos', 'windows'].flat
 const SETTING_COLUMN_GAP = 3
 const SETTING_PANE_COLUMNS = SETTING_LIST_COLUMNS + SETTING_COLUMN_GAP + ASSIGNMENT_COLUMNS
 type SpawnAssignment = { result: AgentSpawnResult; worker?: Worker }
+type Refused = { refused: 'none' | 'off' | 'runner' | 'computer-use'; deny: string }
 type RulesText = { text: string; hash: string; changed: boolean }
 type PreviewWord = { text: string; gap: number; color?: Color; weight?: 'bold' }
 
@@ -165,17 +173,16 @@ export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const { value: selection = OFF } = await $.state.get(SELECTION)
     if (selection.setting === 'none') return { deny: NONE_DENIAL }
+    if (e.fork || e.workflow) return next(e)
     const kind = kindOf(e.subagentType)
-    if (!kind || e.fork || e.workflow) return next(e)
     const resumeId = e.resume?.agentId
-    const active = !resumeId && isActive(selection) ? selection : undefined
-    if (!resumeId && !active) return next(e)
+    if (resumeId) return spawnResult(await resumeGate($, resumeId, kind, selection, () => next(e)))
+    if (!kind || !isActive(selection)) return next(e)
 
-    const spawn = (): Promise<AgentSpawnResult> => {
-      if (!active) return next(e)
+    return spawnResult(await oneComputerUse($, kind, undefined, () => {
       const pending = (async (): Promise<SpawnAssignment> => {
         const { platform } = await $.session.info()
-        const assignment = assign(active, kind, platform)
+        const assignment = assign(selection, kind, platform)
         const options = parseWorkerPrompt(e.prompt, platform)
         if ('deny' in options) return { result: options }
         const result = await next({
@@ -193,23 +200,7 @@ export const register: Register = on => {
         return await keepWorker($, id, worker) ? { result, worker } : { result }
       })()
       return trackAssignment(assigning, pending)
-    }
-    if (kind !== 'computer-use') return spawn()
-
-    const lock = await $.state.get(COMPUTER_SPAWN)
-    if (lock.value || !(await $.state.set(COMPUTER_SPAWN, true, { ifVersion: lock.version })).isSet) {
-      return { deny: COMPUTER_DENIAL }
-    }
-    try {
-      const agents = await $.agent.list()
-      if (agents.some(agent => kindOf(agent.type) === kind && agent.id !== resumeId &&
-        (agent.taskStatus === 'running' || agent.taskStatus === 'pending'))) {
-        return { deny: COMPUTER_DENIAL }
-      }
-      return await spawn()
-    } finally {
-      await $.state.set(COMPUTER_SPAWN, false)
-    }
+    }))
   }).catch(async ($, e, next) => {
     if (next.called) return next(e)
     const { value } = await $.state.get(SELECTION)
@@ -630,6 +621,53 @@ async function recordClaudeTokens($: EngineInterface, id: string): Promise<void>
   await $.state.set(ref, { ...run, tokens: agent.tokenCount, risenAt: risenAt ?? now })
 }
 
+function resumeGate<T>(
+  $: EngineInterface, id: string, kind: Kind | undefined, selection: Selection, resume: () => Promise<T>,
+): Promise<T | Refused> {
+  return oneComputerUse($, kind, id, () => resumeWorker($, id, selection, resume))
+}
+
+async function resumeWorker<T>(
+  $: EngineInterface, id: string, selection: Selection, resume: () => Promise<T>,
+): Promise<T | Refused> {
+  if (selection.setting === 'none') return { refused: 'none', deny: NONE_DENIAL }
+  const ref = { plugin: 'cldex', key: 'worker', id } as const
+  const { value: worker } = await $.state.get(ref)
+  if (!worker) return resume()
+  if (!isActive(selection)) return { refused: 'off', deny: OFF_DENIAL }
+  const { assignment, kind } = worker
+  const resumed = resumedAssignment(kind, assignment, assign(selection, kind, (await $.session.info()).platform))
+  if ('deny' in resumed) return { refused: 'runner', deny: resumed.deny }
+  if (resumed.model !== assignment.model || resumed.effort !== assignment.effort) {
+    await $.state.set(ref, { ...worker, assignment: resumed }, { lasts: 'transcript' })
+  }
+  return resume()
+}
+
+async function oneComputerUse<T>(
+  $: EngineInterface, kind: Kind | undefined, resumeId: string | undefined, start: () => Promise<T>,
+): Promise<T | Refused> {
+  if (kind !== 'computer-use') return start()
+  const lock = await $.state.get(COMPUTER_SPAWN)
+  if (lock.value || !(await $.state.set(COMPUTER_SPAWN, true, { ifVersion: lock.version })).isSet) {
+    return { refused: 'computer-use', deny: COMPUTER_DENIAL }
+  }
+  try {
+    const agents = await $.agent.list()
+    if (agents.some(agent => kindOf(agent.type) === kind && agent.id !== resumeId &&
+      (agent.taskStatus === 'running' || agent.taskStatus === 'pending'))) {
+      return { refused: 'computer-use', deny: COMPUTER_DENIAL }
+    }
+    return await start()
+  } finally {
+    await $.state.set(COMPUTER_SPAWN, false)
+  }
+}
+
+function spawnResult(result: AgentSpawnResult | Refused): AgentSpawnResult {
+  return 'refused' in result ? { deny: result.deny } : result
+}
+
 async function trackAssignment(
   pending: Set<Promise<SpawnAssignment>>, promise: Promise<SpawnAssignment>,
 ): Promise<AgentSpawnResult> {
@@ -645,15 +683,23 @@ async function sendFromWorkerView($: EngineInterface, agentId: string, text: str
   if (!text.trim()) return
   try {
     if (!await messageableAgent($, agentId)) return $.ui.toast(STOPPED_WORKER_MESSAGE, VIEW_MESSAGE_TOAST)
-    const result = await routeWorkerMessage($, agentId, text, async () =>
-      await messageableAgent($, agentId) ? $.session.send({ to: { agentId }, text })
-        : { isDelivered: false, reason: STOPPED_WORKER_MESSAGE })
+    const result = await routeWorkerMessage($, agentId, text, () => sendFromBand($, agentId, text))
     if (!result.isDelivered) return $.ui.toast(result.reason, VIEW_MESSAGE_TOAST)
     $.ui.toast(result.channel === 'steer' ? '실행 중인 Codex 턴에 메시지를 전달했습니다.'
       : 'Claude Code로 보냈습니다. 유휴 워커를 깨우거나 다음 턴까지 대기합니다.', VIEW_MESSAGE_TOAST)
   } catch (error) {
     $.ui.toast(errorText(error), VIEW_MESSAGE_TOAST)
   }
+}
+
+async function sendFromBand($: EngineInterface, agentId: string, text: string): Promise<SessionSendResult> {
+  const agent = await messageableAgent($, agentId)
+  if (!agent) return { isDelivered: false, reason: STOPPED_WORKER_MESSAGE }
+  const send = () => $.session.send({ to: { agentId }, text })
+  if (agent.taskStatus === 'running' || agent.taskStatus === 'pending') return send()
+  const { value: selection = OFF } = await $.state.get(SELECTION)
+  const woken = await resumeGate($, agentId, kindOf(agent.type), selection, send)
+  return 'refused' in woken ? { isDelivered: false, reason: BAND_REFUSALS[woken.refused] } : woken
 }
 
 type RoutedMessage = { isDelivered: true; channel: 'steer' | 'native' } | Extract<SessionSendResult, { isDelivered: false }>

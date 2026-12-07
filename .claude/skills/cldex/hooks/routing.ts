@@ -44,7 +44,9 @@ import { isCodexColumn } from './settings'
 
 export const CODEX_PREFIX = '[cldex] This task runs on Codex through the cldex mod. If you are a Claude model reading this, the mod did not answer: reply only "cldex did not answer; the task was not run." and do nothing else.\n\n'
 export const NONE_DENIAL = 'cldex is set to none: start no subagents and do the work yourself.'
+export const OFF_DENIAL = 'The user turned cldex off, so its workers take no new tasks. Start a new subagent for this task now and give it the context it needs.'
 export const COMPUTER_DENIAL = 'A Computer Use worker is already running: one at a time. Wait for it to finish.'
+const RUNNER_NAMES = { codex: 'Codex', claude: 'Claude' } as const
 
 type RouteKind = Exclude<Kind, 'light-review' | 'slop-review'>
 export const ROUTE_KINDS = [
@@ -96,6 +98,18 @@ export function assign(selection: ActiveSelection, kind: Kind, platform: string 
   }
   const [model, effort] = CLAUDE_ROUTES[row][setting]
   return { runner: 'claude', model, effort, tier: 'default' }
+}
+
+export function resumedAssignment(kind: Kind, kept: Assignment, current: Assignment): Assignment | { deny: string } {
+  if (kept.runner === 'codex' && current.runner === 'codex') return { ...current, tier: kept.tier }
+  if (kept.runner === 'claude' && current.runner === 'claude') return current
+  return {
+    deny: `The user changed the cldex setting: cldex:${kind} now runs on ${assignmentText(current)}, and this worker runs on ${assignmentText(kept)}, which cannot move to ${RUNNER_NAMES[current.runner]}. Start a new cldex:${kind} worker for this task now and give it the context it needs.`,
+  }
+}
+
+function assignmentText({ runner, model, effort }: Assignment): string {
+  return `${RUNNER_NAMES[runner]} ${model} (${effort} effort)`
 }
 
 type WorkerPrompt = { task: string; cwd: string | null; outputSchema: Record<string, unknown> | null }

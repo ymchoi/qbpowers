@@ -1,4 +1,4 @@
-export const API_VERSION = 9
+export const API_VERSION = 10
 export const WORKER_CAP = 32
 export const TOKEN_ENV = 'CLDEX_RELAY_TOKEN'
 

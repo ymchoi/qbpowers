@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline'
 
 import { TOKEN_ENV } from './api.ts'
 import { systemClock } from './clock.ts'
+import { threadEnvironment } from './guard-environment.ts'
 import { isObject, messageOf, type JsonObject } from './json.ts'
 
 export type AppServerCommand = { file: string; args: readonly string[] }
@@ -193,13 +194,15 @@ export class AppServer {
 
   async threadConfig(cwd: string, computerUse: boolean): Promise<JsonObject | undefined> {
     const { config } = await this.request('config/read', { includeLayers: false, cwd })
-    const { mcp_servers } = rpcObject(config, 'config/read config')
-    if (mcp_servers === undefined) return undefined
-    const servers = rpcObject(mcp_servers, 'config/read config.mcp_servers')
+    const { mcp_servers, shell_environment_policy } = rpcObject(config, 'config/read config')
+    const environment = threadEnvironment(process.platform, shell_environment_policy, this.#child.pid!)
+    const settings: JsonObject = environment ? { shell_environment_policy: environment } : {}
+    const servers = mcp_servers === undefined ? {} : rpcObject(mcp_servers, 'config/read config.mcp_servers')
     const overrides: JsonObject = {}
     if (Object.hasOwn(servers, 'node_repl')) overrides.node_repl = { enabled: computerUse }
     if (Object.hasOwn(servers, 'qb-statusline')) overrides['qb-statusline'] = { enabled: false }
-    return Object.keys(overrides).length ? { mcp_servers: overrides } : undefined
+    if (Object.keys(overrides).length) settings.mcp_servers = overrides
+    return Object.keys(settings).length ? settings : undefined
   }
 
   close(): Promise<void> {
