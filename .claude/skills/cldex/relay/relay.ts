@@ -1,12 +1,15 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { isAbsolute } from 'node:path'
 
-import { API_VERSION, isTier, TOKEN_ENV, type ApiError, type Health, type LogResponse, type TurnStartRequest } from './api.ts'
+import {
+  API_VERSION, isRelayRunner, isTier, TOKEN_ENV, type ApiError, type Health, type LogResponse, type TurnStartRequest,
+} from './api.ts'
+import type { AgyOptions } from './agy-turns.ts'
 import { codexCommand, type AppServerCommand } from './app-server.ts'
 import { systemClock, type Clock } from './clock.ts'
 import { isObject, messageOf, type JsonObject } from './json.ts'
 import { Slots } from './slots.ts'
-import { Turns } from './turns.ts'
+import { Turns } from './runner-turns.ts'
 
 const LOOPBACK = '127.0.0.1'
 const MAX_HOLD_MS = 2_147_483_647
@@ -19,6 +22,7 @@ type RelayOptions = {
   ownerPid: number
   ownerAlive?: (pid: number) => boolean
   appServer?: AppServerCommand
+  agy?: AgyOptions
   clock?: Clock
 }
 
@@ -89,14 +93,17 @@ function turnId(segment: string): string {
 }
 
 function turnRequest(value: JsonObject): TurnStartRequest {
-  const { tier, computerUse, outputSchema } = value
+  const { runner, tier, computerUse, outputSchema } = value
+  if (!isRelayRunner(runner)) throw new BadRequest('Invalid runner')
   if (!isTier(tier)) throw new BadRequest('Invalid tier')
   if (typeof computerUse !== 'boolean') throw new BadRequest('computerUse must be a boolean')
+  if (runner === 'gemini' && (tier !== 'default' || computerUse)) throw new BadRequest('Invalid Gemini assignment')
   const cwd = string(value.cwd, 'cwd')
   if (!isAbsolute(cwd)) throw new BadRequest('cwd must be an absolute path')
   return {
     id: string(value.id, 'id'),
-    threadId: value.threadId === null ? null : string(value.threadId, 'threadId'),
+    runner,
+    conversationId: value.conversationId === null ? null : string(value.conversationId, 'conversationId'),
     input: string(value.input, 'input', true),
     model: string(value.model, 'model'),
     effort: string(value.effort, 'effort'),
@@ -105,14 +112,14 @@ function turnRequest(value: JsonObject): TurnStartRequest {
 }
 
 export async function serveRelay(options: RelayOptions): Promise<{ port: number; close: () => Promise<void>; ownerWatch: Promise<void> }> {
-  const { token, port, ownerPid, ownerAlive = pidExists, appServer = codexCommand, clock = systemClock } = options
+  const { token, port, ownerPid, ownerAlive = pidExists, appServer = codexCommand, agy = {}, clock = systemClock } = options
   const lines: string[] = []
   const log = (line: string) => {
     lines.push(`${new Date(clock.now()).toISOString()} ${line.replace(/[\r\n]+/g, ' ')}`)
     if (lines.length > 200) lines.shift()
   }
   const slots = new Slots(clock)
-  const turns = new Turns(clock, appServer, log)
+  const turns = new Turns(clock, appServer, log, agy)
   const shutdown = new AbortController()
   let closing: Promise<void> | undefined
 
@@ -135,21 +142,30 @@ export async function serveRelay(options: RelayOptions): Promise<{ port: number;
       return json(response, 200, { granted })
     }
     if (method === 'POST' && path === '/slots/release') {
-      slots.release(string((await body(request)).id, 'id'))
-      return json(response, 200, {})
+      const id = string((await body(request)).id, 'id')
+      const stopped = await turns.stopGemini(id)
+      slots.release(id)
+      return json(response, 200, stopped ?? {})
     }
     if (method === 'POST' && path === '/sleep') {
       await clock.sleep(milliseconds((await body(request)).ms, 'ms', 10_000), client.signal)
       return json(response, 200, {})
     }
     if (method === 'POST' && path === '/turns') {
-      const input = turnRequest(await body(request))
+      const value = await body(request)
       if (response.destroyed) return
+      if (shutdown.signal.aborted) return reject(response, 503, 'The relay is closing')
+      const input = turnRequest(value)
+      if (input.runner === 'gemini' && !slots.holds(input.id)) return reject(response, 409, 'The Gemini worker has no slot')
       const result = await turns.start(input)
       return json(response, result.status, result.body)
     }
-    const history = /^\/threads\/([^/]+)\/commentary$/.exec(path)
-    if (method === 'GET' && history) return json(response, 200, { turns: await turns.history(turnId(history[1]), client.signal) })
+    const history = /^\/conversations\/([^/]+)\/([^/]+)\/commentary$/.exec(path)
+    if (method === 'GET' && history) {
+      const [, runner, id] = history
+      if (!isRelayRunner(runner)) throw new BadRequest('Invalid runner')
+      return json(response, 200, { turns: await turns.history(runner, turnId(id), client.signal) })
+    }
 
     const route = /^\/turns\/([^/]+)(?:\/(steer|stop))?$/.exec(path)
     if (route) {
@@ -166,7 +182,7 @@ export async function serveRelay(options: RelayOptions): Promise<{ port: number;
       if (method === 'POST' && action === 'stop') {
         await body(request, true)
         const stopped = await turns.stop(id)
-        return stopped ? json(response, 200, {}) : reject(response, 404, 'Unknown worker')
+        return stopped ? json(response, 200, stopped) : reject(response, 404, 'Unknown worker')
       }
     }
     reject(response, 404, 'Unknown path')
@@ -224,7 +240,10 @@ if (import.meta.main) {
   if (!token) throw new Error(`${TOKEN_ENV} is required`)
   if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('A TCP port is required')
   if (!Number.isSafeInteger(ownerPid) || ownerPid < 1) throw new Error('An owner PID is required')
-  const { ownerWatch } = await serveRelay({ token, port, ownerPid })
+  const { ownerWatch, close } = await serveRelay({ token, port, ownerPid })
+  process.once('SIGINT', () => { void close() })
+  process.once('SIGTERM', () => { void close() })
   await ownerWatch
+  await close()
   process.exit(0)
 }

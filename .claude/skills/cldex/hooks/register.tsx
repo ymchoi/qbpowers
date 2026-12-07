@@ -6,24 +6,24 @@ import type { TurnState } from '../relay/api'
 import type { Column, Kind, PromptText, Selection, Setting, TurnLease, Worker } from '../types/index.d.ts'
 import { refreshMessages, registerMessages, selectWorker, updateMessages } from './messages'
 import {
-  claudeRise, displayModel, EFFORT_COLORS, ELAPSED_COLUMNS, KIND_COLORS, MODEL_COLORS, RISE_MS, speedWord, TOKEN_COLUMNS,
+  claudeRise, displayModel, EFFORT_COLORS, ELAPSED_COLUMNS, KIND_COLORS, MODEL_COLORS, RISE_MS, RUNNER_COLORS, speedWord, TOKEN_COLUMNS,
   tokenText, workerElapsed,
 } from './appearance'
-import { codexInput, promptTexts } from './conversation'
+import { promptTexts, relayInput } from './conversation'
 import { rainbowLetters } from './rainbow'
 import {
   claimCodexStart, errorText, findRelay, readTurn, relayAnnounced, releaseSlot, RelayHttpError,
   RelayUnavailable, startTurn, steerTurn, stopTurn, takeSlot,
 } from './relay-client'
 import {
-  assign, COMPUTER_DENIAL, kindOf, KINDS, NONE_DENIAL, OFF_DENIAL, parseWorkerPrompt, resumedAssignment, ROUTE_KINDS, spawnPrompt,
-  TIERS, WORKER_PROMPT,
+  GEMINI_PLATFORM_DENIAL, assign, COMPUTER_DENIAL, kindOf, KINDS, NONE_DENIAL, OFF_DENIAL, parseWorkerPrompt, resumedAssignment,
+  ROUTE_KINDS, RUNNER_NAMES, spawnPrompt, supportsGemini, TIERS, WORKER_PROMPT,
 } from './routing'
 import {
-  isActive, isCodexColumn, isOn, isSetting, isSpeed, OFF, parseSelection, selectedText, SETTING_GROUPS, SETTINGS, SPEEDS,
-  transitionNote, USAGE,
+  isActive, isCodexColumn, isOn, isSetting, isSpeed, OFF, parseSelection, selectedText, settingRunner, SETTING_GROUPS,
+  SETTINGS, SPEEDS, transitionNote, USAGE,
 } from './settings'
-import { IDLE_RUN, keepWorker } from './workers'
+import { IDLE_RUN, keepWorker, workerRecord } from './workers'
 
 const SELECTION = { plugin: 'cldex', key: 'selection' } as const
 const WAS_ENABLED = { plugin: 'cldex', key: 'wasEnabled' } as const
@@ -151,7 +151,7 @@ export const register: Register = on => {
     } else if (e.door === 'prompt') {
       const prompts = promptTexts(e.message.content)
       const { value: worker } = await $.state.get({ plugin: 'cldex', key: 'worker', id: e.agentId })
-      if (prompts.length && worker?.assignment.runner === 'codex') {
+      if (prompts.length && worker && worker.assignment.runner !== 'claude') {
         const ref = { plugin: 'cldex', key: 'pendingPrompts', id: e.agentId } as const
         for (;;) {
           const { value: pending = [], version } = await $.state.get(ref)
@@ -176,13 +176,16 @@ export const register: Register = on => {
     if (e.fork || e.workflow) return next(e)
     const kind = kindOf(e.subagentType)
     const resumeId = e.resume?.agentId
-    if (resumeId) return spawnResult(await resumeGate($, resumeId, kind, selection, () => next(e)))
+    if (resumeId) {
+      return spawnResult(await resumeGate($, resumeId, kind, selection, () => next(e), { deny: GEMINI_PLATFORM_DENIAL }))
+    }
     if (!kind || !isActive(selection)) return next(e)
 
     return spawnResult(await oneComputerUse($, kind, undefined, () => {
       const pending = (async (): Promise<SpawnAssignment> => {
         const { platform } = await $.session.info()
         const assignment = assign(selection, kind, platform)
+        if (assignment.runner === 'gemini' && !supportsGemini(platform)) return { result: { deny: GEMINI_PLATFORM_DENIAL } }
         const options = parseWorkerPrompt(e.prompt, platform)
         if ('deny' in options) return { result: options }
         const result = await next({
@@ -195,7 +198,7 @@ export const register: Register = on => {
         const cwd = options.cwd ?? (await $.agent.list()).find(agent => agent.id === id)?.cwd ?? e.cwd ?? await $.session.cwd()
         const worker: Worker = {
           assignment, kind, title: e.description, cwd, outputSchema: options.outputSchema,
-          threadId: null,
+          conversationId: null,
         }
         return await keepWorker($, id, worker) ? { result, worker } : { result }
       })()
@@ -212,7 +215,7 @@ export const register: Register = on => {
     const id = e.agentId
     if (id && e.text.trim()) {
       const { value: worker } = await $.state.get({ plugin: 'cldex', key: 'worker', id })
-      if (worker?.assignment.runner === 'codex') {
+      if (worker && worker.assignment.runner !== 'claude') {
         await $.state.set({ plugin: 'cldex', key: 'wakeText', id }, { turnId: e.turnId, text: e.text, prompts: [] })
       }
     }
@@ -226,19 +229,20 @@ export const register: Register = on => {
       return yield* next(e)
     }
     const ref = { plugin: 'cldex', key: 'worker', id } as const
-    let { value: worker } = await $.state.get(ref)
-    if (!worker) {
+    let { value: kept } = await $.state.get(ref)
+    if (!kept) {
       if (!await isCldexAgent($, id)) return yield* next(e)
       if (assigning.size) {
         for (const pending of await Promise.allSettled(assigning)) {
           if (pending.status === 'fulfilled' && pending.value.result.agentId === id) {
-            worker = pending.value.worker
+            kept = pending.value.worker
             break
           }
         }
       }
-      if (!worker) return yield* answer(e, failureText('the worker record is no longer kept. Start a new worker for this work'))
+      if (!kept) return yield* answer(e, failureText('the worker record is no longer kept. Start a new worker for this work'))
     }
+    const worker = workerRecord(kept)
     const { assignment } = worker
     const runRef = { plugin: 'cldex', key: 'workerRun', id } as const
     let { value: run = IDLE_RUN } = await $.state.get(runRef)
@@ -282,41 +286,48 @@ export const register: Register = on => {
       const pending = await takePendingPrompts($, id)
       const prompts = [...(current?.prompts ?? []), ...pending]
       if (current && pending.length) await $.state.set(wakeRef, { ...current, prompts }, { ifVersion: version })
-      const input = codexInput(messages, worker.threadId, current?.text, prompts)
+      let { conversationId } = worker
+      const input = relayInput(messages, conversationId, current?.text, prompts)
       if (!input.trim()) throw new Error('the worker has no new task text')
-      const startedAt = worker.threadId === null
+      const startedAt = assignment.runner === 'codex' && conversationId === null
         ? yield* claimCodexStart($, lease.relay, next.signal, showWaiting)
         : await $.clock.now()
       run = { ...run, waiting: false, progress: null, startedAt }
       await $.state.set(runRef, run)
-      lease = { ...lease, phase: 'codex' }
+      lease = { ...lease, phase: assignment.runner }
       await $.state.set({ plugin: 'cldex', key: 'lease', id }, lease)
       const selection: Selection = (await $.state.get(SELECTION)).value ?? OFF
-      const tier = isCodexColumn(selection.setting) ? TIERS[selection.speed] : assignment.tier
+      const tier = assignment.runner === 'codex' && isCodexColumn(selection.setting) ? TIERS[selection.speed] : assignment.tier
       if (next.signal.aborted) return yield* answer(e, '')
       const started = await startTurn($, lease.relay, {
-        id, input, cwd: worker.cwd, threadId: worker.threadId, outputSchema: worker.outputSchema,
+        id, input, cwd: worker.cwd, conversationId, outputSchema: worker.outputSchema, runner: assignment.runner,
         model: assignment.model, effort: assignment.effort, tier,
         computerUse: worker.kind === 'computer-use',
       })
       if ('kind' in started) return yield* answer(e, failureText(started.error, started.kind === 'app_server_exit'))
-      if (worker.threadId !== started.threadId || assignment.tier !== started.tier) {
+      if (assignment.runner === 'codex' && (conversationId !== started.conversationId || assignment.tier !== started.tier)) {
         await $.state.set(ref, {
-          ...worker, assignment: { ...assignment, tier: started.tier }, threadId: started.threadId,
+          ...worker, assignment: { ...assignment, tier: started.tier }, conversationId: started.conversationId,
         }, { lasts: 'transcript' })
       }
       if (next.signal.aborted) {
-        await stopTurn($, lease.relay, id)
+        const stopped = await stopTurn($, lease.relay, id)
+        await rememberGeminiConversation($, id, stopped.conversationId)
         refreshMessages($, id)
         return yield* answer(e, '')
       }
       while (!next.signal.aborted) {
         const result = await readTurn($, lease.relay, id)
+        if (result.conversationId && conversationId !== result.conversationId) {
+          conversationId = result.conversationId
+          await rememberGeminiConversation($, id, conversationId)
+        }
         const done = result.state === 'done'
         const tokens = Math.max(run.tokens, result.tokens)
         const risenAt = result.risenAt ?? run.risenAt
-        const progress = done || next.signal.aborted ? null : `Codex is running (${result.tokens} tokens so far).`
-        updateMessages($, id, result)
+        const sampled = assignment.runner === 'gemini' ? tokens : result.tokens
+        const progress = done || next.signal.aborted ? null : `${RUNNER_NAMES[assignment.runner]} is running (${sampled} tokens so far).`
+        updateMessages($, id, lease.relay, result)
         if (tokens !== run.tokens || risenAt !== run.risenAt || progress !== run.progress) {
           run = { ...run, tokens, risenAt, progress }
           await $.state.set(runRef, run)
@@ -382,7 +393,7 @@ export const register: Register = on => {
     const previewColumns = Math.min(bodyColumns, ASSIGNMENT_COLUMNS)
     const sideBySide = SETTING_LIST_COLUMNS + SETTING_COLUMN_GAP + previewColumns <= bodyColumns
     const showTitle = placement !== 'full'
-    const platform = isOn(setting) && !isCodexColumn(setting) ? (await $.session.info()).platform : undefined
+    const platform = isOn(setting) && settingRunner(setting) === 'claude' ? (await $.session.info()).platform : undefined
     const lines = previewLines(setting, platform, previewColumns - FRAME_COLUMNS)
     const listRows = SETTINGS.length + SETTING_GROUP_GAPS + (showTitle ? TITLE_ROWS : 0)
     const preferredRows = sideBySide ? listRows : listRows + 1 + lines.length + FRAME_ROWS
@@ -396,7 +407,7 @@ export const register: Register = on => {
           {SETTING_GROUPS.map((group, index) => (
             <Box flexDirection="column" marginTop={Number(index > 0 && index + titleGapRows > gapsToDrop)}>
               {group.map(value => {
-                const prefix = isOn(value) ? isCodexColumn(value) ? 'codex' : 'claude' : undefined
+                const prefix = isOn(value) ? settingRunner(value) : undefined
                 return (
                   <Box flexDirection="row" gap={1}>
                     <Button key={value} label={value} plain dimColor={prefix === undefined}
@@ -405,7 +416,7 @@ export const register: Register = on => {
                     >
                       {prefix === undefined ? value : (
                         <Text>
-                          <Text color={prefix === 'codex' ? '#5fafff' : '#d77758'}>{prefix}</Text>
+                          <Text color={prefix === 'claude' ? '#d77758' : RUNNER_COLORS[prefix]}>{prefix}</Text>
                           {value.slice(prefix.length)}
                         </Text>
                       )}
@@ -460,7 +471,7 @@ export const register: Register = on => {
     const { value: selection = OFF } = await $.state.get(SELECTION)
     if (selection.setting === 'off') return next(e)
     const { setting, speed } = selection
-    const color = isCodexColumn(setting) ? '#5fafff' : setting === 'none' ? '#808080' : 'claude'
+    const color = setting === 'none' ? '#808080' : RUNNER_COLORS[settingRunner(setting)]
     const { Box, Text, Client } = $.ui.resolve(e as RenderInput<'SessionMode', 'terminal' | 'desktop'>)
     return (
       <Box flexDirection="row" flexWrap="nowrap" justifyContent="flex-end" flexShrink={1}>
@@ -623,23 +634,27 @@ async function recordClaudeTokens($: EngineInterface, id: string): Promise<void>
 
 function resumeGate<T>(
   $: EngineInterface, id: string, kind: Kind | undefined, selection: Selection, resume: () => Promise<T>,
+  unsupportedGemini?: T,
 ): Promise<T | Refused> {
-  return oneComputerUse($, kind, id, () => resumeWorker($, id, selection, resume))
+  return oneComputerUse($, kind, id, () => resumeWorker($, id, selection, resume, unsupportedGemini))
 }
 
 async function resumeWorker<T>(
   $: EngineInterface, id: string, selection: Selection, resume: () => Promise<T>,
+  unsupportedGemini: T | undefined,
 ): Promise<T | Refused> {
   if (selection.setting === 'none') return { refused: 'none', deny: NONE_DENIAL }
   const ref = { plugin: 'cldex', key: 'worker', id } as const
-  const { value: worker } = await $.state.get(ref)
+  const { value: worker, version } = await $.state.get(ref)
   if (!worker) return resume()
   if (!isActive(selection)) return { refused: 'off', deny: OFF_DENIAL }
   const { assignment, kind } = worker
-  const resumed = resumedAssignment(kind, assignment, assign(selection, kind, (await $.session.info()).platform))
+  const { platform } = await $.session.info()
+  const resumed = resumedAssignment(kind, assignment, assign(selection, kind, platform))
   if ('deny' in resumed) return { refused: 'runner', deny: resumed.deny }
+  if (unsupportedGemini !== undefined && resumed.runner === 'gemini' && !supportsGemini(platform)) return unsupportedGemini
   if (resumed.model !== assignment.model || resumed.effort !== assignment.effort) {
-    await $.state.set(ref, { ...worker, assignment: resumed }, { lasts: 'transcript' })
+    await $.state.set(ref, { ...workerRecord(worker), assignment: resumed }, { ifVersion: version, lasts: 'transcript' })
   }
   return resume()
 }
@@ -733,15 +748,31 @@ async function takePendingPrompts($: EngineInterface, id: string): Promise<Promp
   }
 }
 
+async function rememberGeminiConversation($: EngineInterface, id: string, conversationId: string | undefined): Promise<void> {
+  if (!conversationId) return
+  const ref = { plugin: 'cldex', key: 'worker', id } as const
+  for (;;) {
+    const { value: kept, version } = await $.state.get(ref)
+    if (kept?.assignment.runner !== 'gemini') return
+    const worker = workerRecord(kept)
+    if (worker.conversationId !== null) return
+    if ((await $.state.set(ref, { ...worker, conversationId }, { ifVersion: version, lasts: 'transcript' })).isSet) return
+  }
+}
+
 async function finishLease($: EngineInterface, id: string, turnId: string, shouldStop: boolean): Promise<void> {
   const ref = { plugin: 'cldex', key: 'lease', id } as const
   const { value: lease, version } = await $.state.get(ref)
   if (lease?.turnId !== turnId) return
-  if (shouldStop && lease.phase === 'codex') await stopTurn($, lease.relay, id)
+  if (shouldStop && lease.phase !== 'slot') {
+    const stopped = await stopTurn($, lease.relay, id)
+    await rememberGeminiConversation($, id, stopped.conversationId)
+  }
   if (!(await $.state.set(ref, null, { ifVersion: version })).isSet) return
-  await releaseSlot($, lease.relay, id).catch((error: unknown) => {
+  const released = await releaseSlot($, lease.relay, id).catch((error: unknown) => {
     $.ui.log(`slot release failed: ${errorText(error)}`, { to: 'debug' })
   })
+  await rememberGeminiConversation($, id, released?.conversationId)
   const runRef = { plugin: 'cldex', key: 'workerRun', id } as const
   const { value: run } = await $.state.get(runRef)
   if (run && (run.waiting || run.progress)) {

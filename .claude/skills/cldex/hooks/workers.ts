@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import type { Worker, WorkerRecord, WorkerRun } from '../types/index.d.ts'
+import type { KeptWorker, Worker, WorkerRecord, WorkerRun } from '../types/index.d.ts'
 
 const ORDER = { plugin: 'cldex', key: 'workerOrder' } as const
 const MAX_WORKERS = 200
@@ -7,6 +7,12 @@ const MAX_RECORD_SIZE = 100_000
 const WORKER_BUDGET = 390_000
 const RECORD_OVERHEAD = 128
 export const IDLE_RUN: WorkerRun = { waiting: false, progress: null, startedAt: null, tokens: 0, risenAt: null }
+
+export function workerRecord(kept: KeptWorker): Worker {
+  if ('conversationId' in kept) return kept
+  const { threadId, ...worker } = kept
+  return { ...worker, conversationId: threadId }
+}
 
 export async function keepWorker($: EngineInterface, id: string, worker: Worker): Promise<boolean> {
   const size = new TextEncoder().encode(JSON.stringify(worker)).length + RECORD_OVERHEAD

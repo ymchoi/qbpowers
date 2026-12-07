@@ -1,18 +1,10 @@
-import type { ApiError, CommentaryMessage, CommentaryTurn, Tier, TurnFailure, TurnPollResponse, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState, TurnUsage } from './api.ts'
+import type { CommentaryMessage, CommentaryTurn, Tier, TurnFailure, TurnOutcome, TurnPollResponse, TurnStartRequest, TurnStartResult, TurnState } from './api.ts'
 import { commentaryHistory, commentaryMessage } from './commentary.ts'
 import { AppServer, AppServerExit, AppServerRpcError, rpcObject, rpcString, type AppServerCommand, type Log } from './app-server.ts'
 import { withDeadline, type Clock } from './clock.ts'
 import { isObject, messageOf, type JsonObject } from './json.ts'
 import { RUN_RULES } from './run-rules.ts'
 import { normalizeSchema } from './schema.ts'
-
-type StartResult =
-  | { status: 200; body: TurnStartResponse }
-  | { status: 400 | 502; body: TurnStartError }
-  | { status: 409; body: ApiError }
-type EndState = Omit<Extract<TurnState, { status: 'completed' }>, keyof TurnUsage> |
-  Omit<Extract<TurnState, { status: 'interrupted' }>, keyof TurnUsage> |
-  Omit<Extract<TurnState, { status: 'failed' }>, keyof TurnUsage>
 
 type CodexFailure = Pick<TurnFailure, 'message'> & { kind: 'usage_limit' | 'policy' | 'turn_error' }
 type Terminal = { status: 'completed' | 'interrupted' | 'failed'; failure: CodexFailure | null }
@@ -27,7 +19,7 @@ type Attempt = {
   fragment: { id: string; text: string } | null
   commentary: CommentaryMessage[]
 }
-type Opened = TurnStartResponse & { server: AppServer; attempt: Attempt }
+type Opened = { server: AppServer; attempt: Attempt; threadId: string; tier: Tier }
 type Archiving = { retries: AbortController; done: Promise<void> }
 type Turn = {
   state: TurnState
@@ -103,7 +95,7 @@ function exceededWindowReset(response: JsonObject): number | null {
   return reset
 }
 
-export class Turns {
+export class CodexTurns {
   readonly #clock: Clock
   readonly #command: AppServerCommand
   readonly #log: Log
@@ -119,9 +111,9 @@ export class Turns {
     this.#log = log
   }
 
-  async start(request: TurnStartRequest): Promise<StartResult> {
+  async start(request: TurnStartRequest): Promise<TurnStartResult> {
     const previous = this.#byWorker.get(request.id)
-    if (previous?.state.state === 'running' || (request.threadId && this.#activeThreads.has(request.threadId))) {
+    if (previous?.state.state === 'running' || (request.conversationId && this.#activeThreads.has(request.conversationId))) {
       return { status: 409, body: { error: 'A turn is already running' } }
     }
     let schema: JsonObject | undefined
@@ -131,10 +123,10 @@ export class Turns {
       return { status: 400, body: { kind: 'bad_schema', error: messageOf(error) } }
     }
 
-    const previousUsage = request.threadId && previous?.threadId === request.threadId ? previous.state : undefined
+    const previousUsage = request.conversationId && previous?.threadId === request.conversationId ? previous.state : undefined
     const turn: Turn = {
       state: { state: 'running', tokens: previousUsage?.tokens ?? 0, risenAt: previousUsage?.risenAt ?? null },
-      threadId: request.threadId, server: null, attempt: null, opening: null, stopping: null,
+      threadId: request.conversationId, server: null, attempt: null, opening: null, stopping: null,
       previousText: null, waiters: new Set(),
     }
     this.#byWorker.set(request.id, turn)
@@ -145,7 +137,7 @@ export class Turns {
       const opened = await turn.opening
       const { threadId, tier } = opened
       void this.#complete(turn, opened, { ...request, tier }, schema).catch(error => this.#rpcFailed(turn, error))
-      return { status: 200, body: { threadId, tier } }
+      return { status: 200, body: { conversationId: threadId, tier } }
     } catch (error) {
       const stopping = turn.stopping
       if (stopping) await stopping
@@ -234,7 +226,7 @@ export class Turns {
   }
 
   async #open(turn: Turn, request: TurnStartRequest, schema: JsonObject | undefined): Promise<Opened> {
-    const archiving = request.threadId && this.#archiving.get(request.threadId)
+    const archiving = request.conversationId && this.#archiving.get(request.conversationId)
     if (archiving) {
       archiving.retries.abort()
       await archiving.done
@@ -246,7 +238,7 @@ export class Turns {
 
     const tier = await this.#supportedTier(server, request.model, request.tier)
     if (turn.stopping) throw new Error('Turn stopped before thread setup')
-    let threadId = request.threadId
+    let threadId = request.conversationId
     if (threadId === null || !server.loadedThreads.has(threadId)) {
       const config = await server.threadConfig(request.cwd, request.computerUse)
       if (turn.stopping) throw new Error('Turn stopped before thread setup')
@@ -265,7 +257,7 @@ export class Turns {
       this.#log(`${method} ${threadId}`)
     }
     if (turn.stopping) throw new Error('Turn stopped before turn/start')
-    const text = request.threadId === null ? RUN_RULES + request.input : request.input
+    const text = request.conversationId === null ? RUN_RULES + request.input : request.input
     return this.#sendTurn(turn, server, threadId, { ...request, tier }, text, schema)
   }
 
@@ -489,7 +481,7 @@ export class Turns {
     this.#finish(turn, { state: 'done', status: 'failed', failure: { kind, message, resetsAt }, text: textSoFar(turn) })
   }
 
-  #finish(turn: Turn, state: EndState): void {
+  #finish(turn: Turn, state: TurnOutcome): void {
     if (turn.state.state === 'done') return
     const { server, threadId } = turn
     turn.state = { ...state, tokens: turn.state.tokens, risenAt: turn.state.risenAt }

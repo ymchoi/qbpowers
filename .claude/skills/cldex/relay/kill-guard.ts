@@ -78,6 +78,43 @@ function ancestry(pid: number, parents: Map<number, number>): Set<number> {
   return chain
 }
 
+function processParents(): Map<number, number> {
+  const parents = new Map<number, number>()
+  const table = execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid='], { encoding: 'utf8' })
+  for (const row of table.trim().split('\n')) {
+    const [pid, parent] = row.trim().split(/\s+/).map(Number)
+    parents.set(pid, parent)
+  }
+  return parents
+}
+
+export type ProcessSnapshot = ReadonlyMap<number, { parent: number; startedAt: string; running: boolean }>
+
+export function processSnapshot(): ProcessSnapshot {
+  const processes = new Map<number, { parent: number; startedAt: string; running: boolean }>()
+  const table = execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,stat=,lstart='], { encoding: 'utf8' })
+  for (const row of table.trim().split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(row)
+    if (!match) throw new Error('unexpected process table row')
+    const [, pid, parent, status, startedAt] = match
+    processes.set(Number(pid), { parent: Number(parent), startedAt: startedAt.trim(), running: !status.startsWith('Z') })
+  }
+  return processes
+}
+
+export function descendantStarts(root: number, processes: ProcessSnapshot): [number, string][] {
+  const parents = new Map([...processes].map(([pid, info]) => [pid, info.parent]))
+  return [...processes].flatMap(([pid, info]) =>
+    pid !== root && ancestry(pid, parents).has(root) ? [[pid, info.startedAt]] : [])
+}
+
+export function runningPids(known: ReadonlyMap<number, string>, processes: ProcessSnapshot): number[] {
+  return [...known].flatMap(([pid, startedAt]) => {
+    const current = processes.get(pid)
+    return current?.running && current.startedAt === startedAt ? [pid] : []
+  })
+}
+
 export function deliver(
   matches: number[], parents: Map<number, number>, root: number, self: number,
   describe: (pid: number) => string, signal: (pid: number) => void,
@@ -110,12 +147,7 @@ export function run(
     if (platform !== 'darwin') throw new Error('cldex guard supports macOS only')
     const { signal, operands } = splitSignal(args)
     const pids = matches(tool, operands)
-    const parents = new Map<number, number>()
-    const table = execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid='], { encoding: 'utf8' })
-    for (const row of table.trim().split('\n')) {
-      const [pid, parent] = row.trim().split(/\s+/).map(Number)
-      parents.set(pid, parent)
-    }
+    const parents = processParents()
     const root = Number(process.env.CLDEX_KILL_ROOT ?? process.env.CLAUDE_PID)
     return deliver(pids, parents, root, process.pid, pid => {
       const result = spawnSync('/bin/ps', ['-p', String(pid), '-o', 'ucomm='], { encoding: 'utf8' })

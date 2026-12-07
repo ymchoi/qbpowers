@@ -6,7 +6,7 @@ Have a change to code that git does not ignore reviewed before you report it don
 
 If a worker fails, report it; do not quietly hand its work to a different worker or do it yourself. Trying the same worker again is fine.
 
-To answer a worker's question, or to have it fix or continue its own task, send it a message with `SendMessage`: it continues in the same session, and a message sent while it is still running reaches it during that run. Give any other work to a new worker. Stop a worker with `TaskStop`.
+To answer a worker's question, or to have it fix or continue its own task, send it a message with `SendMessage`: it continues in the same session. Give any other work to a new worker. Stop a worker with `TaskStop`.
 
 Two options go on lines of their own at the very start of a worker's prompt, before the task:
 

@@ -1,8 +1,8 @@
 import type { EngineInterface, TurnStepThinkingChunk } from 'claude-code'
 import { API_VERSION, isTier, isTimestamp, TOKEN_ENV } from '../relay/api'
 import type {
-  CommentaryTurn, RelayReady, SleepRequest, SlotAcquireRequest, SlotReleaseRequest, SteerRequest,
-  TurnPollResponse, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState,
+  CommentaryTurn, RelayReady, RelayRunner, SleepRequest, SlotAcquireRequest, SlotReleaseRequest, SteerRequest,
+  TurnPollResponse, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState, TurnStopResponse,
 } from '../relay/api'
 import type { RelayAddress } from '../types/index.d.ts'
 import { isObject } from './routing'
@@ -129,9 +129,9 @@ export async function* takeSlot(
   throw signal.reason
 }
 
-export async function releaseSlot($: EngineInterface, relay: RelayAddress, id: string): Promise<void> {
+export async function releaseSlot($: EngineInterface, relay: RelayAddress, id: string): Promise<TurnStopResponse> {
   const request: SlotReleaseRequest = { id }
-  await relayCall($, relay, '/slots/release', request)
+  return stoppedTurn(await relayCall($, relay, '/slots/release', request))
 }
 
 export async function startTurn(
@@ -139,10 +139,11 @@ export async function startTurn(
 ): Promise<TurnStartResponse | TurnStartError> {
   try {
     const reply = await relayCall($, relay, '/turns', request, TURN_START_TIMEOUT_MS)
-    if (!isObject(reply) || typeof reply.threadId !== 'string' || reply.threadId.length === 0 || !isTier(reply.tier)) {
+    if (!isObject(reply) || !isTier(reply.tier) ||
+        (!isConversationId(reply.conversationId) && !(request.runner === 'gemini' && reply.conversationId === null))) {
       throw new Error('invalid turn start reply from the relay')
     }
-    return { threadId: reply.threadId, tier: reply.tier }
+    return { conversationId: reply.conversationId, tier: reply.tier }
   } catch (error) {
     if (error instanceof RelayHttpError && isObject(error.body) && typeof error.body.error === 'string') {
       const { kind } = error.body
@@ -179,14 +180,18 @@ export async function* claimCodexStart(
 export async function readTurn($: EngineInterface, relay: RelayAddress, id: string): Promise<TurnPollResponse> {
   const reply = await relayCall($, relay, `/turns/${encodeURIComponent(id)}?holdMs=${HOLD_MS}`)
   if (!isTurnState(reply)) throw new Error('invalid turn status from the relay')
-  if (reply.state === 'done') return reply
-  const { commentary, ...running } = reply
-  return isCommentaryTurn(commentary) ? { ...running, commentary } : running
+  const { commentary, conversationId, ...state } = reply
+  return {
+    ...state,
+    ...(isConversationId(conversationId) && { conversationId }),
+    ...(isCommentaryTurn(commentary) && { commentary }),
+  }
 }
 
-export async function readHistory($: EngineInterface, threadId: string): Promise<CommentaryTurn[]> {
-  const relay = await findRelay($)
-  const reply = await relayCall($, relay, `/threads/${encodeURIComponent(threadId)}/commentary`)
+export async function readHistory(
+  $: EngineInterface, runner: RelayRunner, id: string, relay?: RelayAddress,
+): Promise<CommentaryTurn[]> {
+  const reply = await relayCall($, relay ?? await findRelay($), `/conversations/${runner}/${encodeURIComponent(id)}/commentary`)
   if (!isObject(reply) || !Array.isArray(reply.turns) || !reply.turns.every(isCommentaryTurn)) {
     throw new Error('invalid commentary history from the relay')
   }
@@ -207,18 +212,25 @@ export async function steerTurn($: EngineInterface, relay: RelayAddress, id: str
   }
 }
 
-export async function stopTurn($: EngineInterface, relay: RelayAddress, id: string): Promise<void> {
+export async function stopTurn($: EngineInterface, relay: RelayAddress, id: string): Promise<TurnStopResponse> {
   for (;;) {
     try {
-      await relayCall($, relay, `/turns/${encodeURIComponent(id)}/stop`, {}, TURN_STOP_TIMEOUT_MS)
-      return
+      return stoppedTurn(await relayCall($, relay, `/turns/${encodeURIComponent(id)}/stop`, {}, TURN_STOP_TIMEOUT_MS))
     } catch (error) {
-      if (error instanceof RelayHttpError && (error.status === 401 || error.status === 404)) return
-      if (connectionRefused(error)) return
+      if (error instanceof RelayHttpError && (error.status === 401 || error.status === 404)) return {}
+      if (connectionRefused(error)) return {}
       $.ui.log(`turn stop failed: ${errorText(error)}`, { to: 'debug' })
     }
     await relayCall($, relay, '/sleep', { ms: 200 }).catch(() => undefined)
   }
+}
+
+function isConversationId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+function stoppedTurn(value: unknown): TurnStopResponse {
+  return isObject(value) && isConversationId(value.conversationId) ? { conversationId: value.conversationId } : {}
 }
 
 function isCommentaryTurn(value: unknown): value is CommentaryTurn {

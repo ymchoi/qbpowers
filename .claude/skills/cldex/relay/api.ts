@@ -1,8 +1,13 @@
-export const API_VERSION = 10
+export const API_VERSION = 12
 export const WORKER_CAP = 32
 export const TOKEN_ENV = 'CLDEX_RELAY_TOKEN'
 
 export type Tier = 'default' | 'priority' | 'ultrafast'
+export type RelayRunner = 'codex' | 'gemini'
+
+export function isRelayRunner(value: unknown): value is RelayRunner {
+  return value === 'codex' || value === 'gemini'
+}
 
 export function isTier(value: unknown): value is Tier {
   return value === 'default' || value === 'priority' || value === 'ultrafast'
@@ -22,7 +27,8 @@ export type SleepRequest = { ms: number }
 
 export type TurnStartRequest = {
   id: string
-  threadId: string | null
+  runner: RelayRunner
+  conversationId: string | null
   input: string
   model: string
   effort: string
@@ -31,8 +37,12 @@ export type TurnStartRequest = {
   outputSchema: unknown
   computerUse: boolean
 }
-export type TurnStartResponse = { threadId: string; tier: Tier }
+export type TurnStartResponse = { conversationId: string | null; tier: Tier }
 export type TurnStartError = ApiError & { kind: 'bad_schema' | 'app_server_exit' | 'turn_error' }
+export type TurnStartResult =
+  | { status: 200; body: TurnStartResponse }
+  | { status: 400 | 502; body: TurnStartError }
+  | { status: 409; body: ApiError }
 
 export type FailureKind =
   | 'usage_limit'
@@ -53,17 +63,14 @@ export function isTimestamp(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 8.64e15)
 }
 
-export type TurnState = TurnUsage &
-  (
-    | { state: 'running' }
-    | { state: 'done'; status: 'completed'; text: string }
-    | { state: 'done'; status: 'interrupted'; text: string | null }
-    | { state: 'done'; status: 'failed'; failure: TurnFailure; text: string | null }
-  )
+export type TurnOutcome =
+  | { state: 'done'; status: 'completed'; text: string }
+  | { state: 'done'; status: 'interrupted'; text: string | null }
+  | { state: 'done'; status: 'failed'; failure: TurnFailure; text: string | null }
 
-export type TurnPollResponse =
-  | (Extract<TurnState, { state: 'running' }> & { commentary?: CommentaryTurn })
-  | Extract<TurnState, { state: 'done' }>
+export type TurnState = TurnUsage & ({ state: 'running' } | TurnOutcome)
+export type TurnStopResponse = { conversationId?: string }
+export type TurnPollResponse = TurnState & TurnStopResponse & { commentary?: CommentaryTurn }
 
 export type SteerRequest = { text: string }
 export type SteerResponse = { accepted: boolean }

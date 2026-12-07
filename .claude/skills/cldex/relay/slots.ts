@@ -15,6 +15,10 @@ export class Slots {
     this.#clock = clock
   }
 
+  holds(id: string): boolean {
+    return this.#holders.has(id)
+  }
+
   async acquire(id: string, holdMs: number, request: AbortSignal): Promise<boolean> {
     if (request.aborted) return false
     if (this.#holders.has(id)) return true

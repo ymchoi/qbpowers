@@ -1,8 +1,9 @@
-import type { ActiveSelection, ClaudeColumn, CodexColumn, Selection, Setting, Speed } from '../types/index.d.ts'
+import type { ActiveSelection, CodexColumn, Column, GeminiColumn, Selection, Setting, Speed } from '../types/index.d.ts'
 
 export const SETTING_GROUPS = [
   ['codex-light', 'codex', 'codex-max', 'codex-lighter'],
   ['claude-light', 'claude', 'claude-max', 'claude-lighter'],
+  ['gemini-light', 'gemini', 'gemini-max', 'gemini-lighter'],
   ['none', 'off'],
 ] as const
 export const SETTINGS = SETTING_GROUPS.flat()
@@ -18,12 +19,21 @@ export function isCodexColumn(value: unknown): value is CodexColumn {
   return SETTING_GROUPS[0].some(column => column === value)
 }
 
+export function isGeminiColumn(value: unknown): value is GeminiColumn {
+  return SETTING_GROUPS[2].some(column => column === value)
+}
+
 export function isSpeed(value: unknown): value is Speed {
   return SPEEDS.some(speed => speed === value)
 }
 
-export function isOn(setting: Setting): setting is CodexColumn | ClaudeColumn {
+export function isOn(setting: Setting): setting is Column {
   return setting !== 'none' && setting !== 'off'
+}
+
+export function settingRunner(setting: Column): 'codex' | 'claude' | 'gemini' {
+  if (isCodexColumn(setting)) return 'codex'
+  return isGeminiColumn(setting) ? 'gemini' : 'claude'
 }
 
 export function isActive(selection: Selection): selection is ActiveSelection {

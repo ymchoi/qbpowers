@@ -1,6 +1,6 @@
 import type { SessionMessagesApiResult } from 'claude-code'
 import type { PromptText } from '../types/index.d.ts'
-import { CODEX_PREFIX } from './routing'
+import { RELAY_PREFIXES } from './routing'
 
 const COORDINATOR_MESSAGE = /^The coordinator sent a message while you were working:\r?\n([\s\S]*?)\r?\n\r?\nAddress this before completing your current task\.$/
 const COMPOSER_MESSAGE = /^The user sent a new message while you were working:\r?\n([\s\S]*?)\r?\n\r?\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn\. Address the message above as you continue this turn\.$/
@@ -16,7 +16,9 @@ function workerText(text: string): WorkerText {
   if (coordinator !== undefined) return { source: 'coordinator', text: coordinator.trimEnd(), wrapped: true }
   const composer = COMPOSER_MESSAGE.exec(text)?.[1]
   if (composer !== undefined) return { source: 'composer', text: composer.trimEnd(), wrapped: true }
-  if (text.startsWith(CODEX_PREFIX)) return { source: 'task', text: text.slice(CODEX_PREFIX.length), wrapped: false }
+  for (const prefix of Object.values(RELAY_PREFIXES)) {
+    if (text.startsWith(prefix)) return { source: 'task', text: text.slice(prefix.length), wrapped: false }
+  }
   return { source: 'composer', text, wrapped: false }
 }
 
@@ -35,29 +37,58 @@ export function promptTexts(blocks: readonly ApiBlock[]): PromptText[] {
   })
 }
 
-function coordinatorCopies(messages: ApiMessages, prompts: readonly PromptText[]): Set<ApiBlock> {
-  if (!prompts.some(prompt => prompt.source === 'coordinator')) return new Set()
-  const projected = messages.flatMap(message => message.role === 'user' ? message.content.flatMap(block => {
+function userBlocks(messages: ApiMessages): ApiBlock[] {
+  return messages.flatMap(message => message.role === 'user' ? message.content : [])
+}
+
+function plainCopies(blocks: readonly ApiBlock[]): { text: string; block: ApiBlock }[] {
+  return blocks.flatMap(block => {
     const entry = userText(block)
     return entry?.source === 'composer' && !entry.wrapped ? [{ text: entry.text, block }] : []
-  }) : [])
+  })
+}
+
+function coordinatorCopies(messages: ApiMessages, prompts: readonly PromptText[]): Set<ApiBlock> {
+  if (!prompts.some(prompt => prompt.source === 'coordinator')) return new Set()
+  const projected = plainCopies(userBlocks(messages))
   if (prompts.length !== projected.length || !prompts.every((prompt, index) => prompt.text === projected[index]?.text)) {
     return new Set()
   }
   return new Set(projected.flatMap(({ block }, index) => prompts[index]?.source === 'coordinator' ? [block] : []))
 }
 
-export function codexInput(
-  messages: SessionMessagesApiResult, threadId: string | null, wakeText = '', prompts: readonly PromptText[] = [],
+function afterInterrupt(messages: ApiMessages, prompts: readonly PromptText[]): ApiMessages {
+  const blocks = userBlocks(messages)
+  const cut = blocks.findLastIndex(block =>
+    block.type === 'text' && typeof block.text === 'string' && INTERRUPT_NOTICE.test(block.text.trimEnd()))
+  if (cut < 0) return messages
+  const current = blocks.slice(cut + 1)
+  const projected = plainCopies(current)
+  const firstCurrent = projected.length - prompts.length
+  if (firstCurrent <= 0 || !prompts.every((prompt, index) => prompt.text === projected[firstCurrent + index]?.text)) {
+    return [{ role: 'user', content: current }]
+  }
+  const canceled = new Set(blocks.slice(0, cut).flatMap(block => {
+    const entry = userText(block)
+    return entry?.wrapped ? [entry.text] : []
+  }))
+  const copies = new Set(projected.slice(0, firstCurrent).flatMap(({ text, block }) => canceled.has(text) ? [block] : []))
+  return [{ role: 'user', content: current.filter(block => !copies.has(block)) }]
+}
+
+export function relayInput(
+  messages: SessionMessagesApiResult, conversationId: string | null, wakeText = '', prompts: readonly PromptText[] = [],
 ): string {
   if (!Array.isArray(messages)) throw new Error(messages.deny)
   const lastAnswer = messages.findLastIndex(message => message.role === 'assistant')
-  const coordinator = coordinatorCopies(messages.slice(lastAnswer + 1), prompts)
+  const recent = messages.slice(lastAnswer + 1)
+  const continuing = conversationId === null ? recent : afterInterrupt(recent, prompts)
+  const coordinator = coordinatorCopies(continuing, prompts)
   const task: WorkerText[] = []
   let currentTurn = 0
   const plain = new Map<string, number>()
   const wrapped = new Map<string, number>()
-  for (const message of messages.slice(threadId === null ? 0 : lastAnswer + 1)) {
+  for (const message of conversationId === null ? messages : continuing) {
     if (message.role === 'assistant') {
       currentTurn = task.length
       plain.clear()
@@ -84,7 +115,7 @@ export function codexInput(
   }
   const wake = workerText(wakeText.trimEnd())
   if (wake.text.trim() && !task.slice(currentTurn).some(entry => entry.source === wake.source && entry.text === wake.text)) {
-    task.splice(threadId === null && lastAnswer < 0 ? task.length : currentTurn, 0, wake)
+    task.splice(conversationId === null && lastAnswer < 0 ? task.length : currentTurn, 0, wake)
   }
   return task.map(entry => entry.text).join('\n\n')
 }

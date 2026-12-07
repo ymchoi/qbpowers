@@ -1,4 +1,4 @@
-export const RUN_RULES = [
+const RUN_RULE_LINES = [
   '[Run rules, set by the orchestrator that launched you. Where they conflict with AGENTS.md, these win.]',
   '- You are a delegated worker, not an orchestrator: do the task below yourself, one step after another.',
   '  Never spawn sub-agents or parallel workers (spawn_agent or any other delegation tool), and never start',
@@ -10,7 +10,12 @@ export const RUN_RULES = [
   '- Search narrowly: give rg a target path and -j2, give find a -maxdepth, never search .temp_files/ or the',
   '  whole repository, and open known paths directly instead of searching for them.',
   '- Put scratch and output files under .temp_files/.',
-  '',
-  '[Task]',
-  '',
+]
+const TASK = ['', '[Task]', '']
+
+export const RUN_RULES = [...RUN_RULE_LINES, ...TASK].join('\n')
+export const AGY_RUN_RULES = [
+  ...RUN_RULE_LINES,
+  '- Never use invoke_subagent, run_workflow or any other delegation tool, and never start agy from the shell.',
+  ...TASK,
 ].join('\n')
