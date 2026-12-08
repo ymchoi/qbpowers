@@ -13,7 +13,7 @@ import {
 } from './api.ts'
 import type { Log } from './app-server.ts'
 import { withDeadline, type Clock } from './clock.ts'
-import { binDir } from './guard-environment.ts'
+import { binDir, isGuardedPlatform } from './guard-environment.ts'
 import { isObject, messageOf, type JsonObject } from './json.ts'
 import { descendantStarts, processSnapshot, runningPids, type ProcessSnapshot } from './kill-guard.ts'
 import { AGY_RUN_RULES } from './run-rules.ts'
@@ -98,6 +98,10 @@ function isDirectory(path: string): boolean {
   }
 }
 
+function isPosix(platform: NodeJS.Platform): boolean {
+  return platform === 'darwin' || platform === 'linux'
+}
+
 function failure(kind: TurnFailure['kind'], message: string, text: string | null, resetsAt: number | null = null): TurnOutcome {
   return { state: 'done', status: 'failed', failure: { kind, message, resetsAt }, text }
 }
@@ -129,8 +133,8 @@ export class AgyTurns {
   start(request: TurnStartRequest): TurnStartResult {
     const previous = this.#byWorker.get(request.id)
     if (previous?.state.state === 'running') return { status: 409, body: { error: 'A turn is already running' } }
-    if (this.#platform !== 'darwin' && this.#platform !== 'win32') {
-      return { status: 502, body: { kind: 'turn_error', error: 'Gemini workers support macOS and Windows only.' } }
+    if (!isPosix(this.#platform) && this.#platform !== 'win32') {
+      return { status: 502, body: { kind: 'turn_error', error: 'Gemini workers support macOS, Windows and Linux only.' } }
     }
     const { conversationId, outputSchema, cwd, model } = request
     const hasSchema = outputSchema != null
@@ -156,7 +160,7 @@ export class AgyTurns {
       if (conversationId !== null) args.push('--conversation', conversationId)
       if (hasSchema) args.push('--json-schema', JSON.stringify(outputSchema))
       const env = this.#agyEnv(true)
-      const child = this.#platform === 'darwin'
+      const child = isPosix(this.#platform)
         ? this.#spawn('/bin/sh', ['-c', 'CLDEX_KILL_ROOT=$$ exec "$@"', 'cldex-agy', this.#file, ...this.#args, ...args], {
           cwd, env, detached: true, stdio: 'pipe',
         })
@@ -316,14 +320,14 @@ export class AgyTurns {
     if (conversationId !== null) this.#archive(conversationId)
     const partial = turn.commentary.messages.at(-1)?.text ?? null
     const spawnFailed = turn.child.pid === undefined && turn.processError !== undefined
-    const shellLaunchFailed = this.#platform === 'darwin' && (code === 126 || code === 127)
+    const shellLaunchFailed = isPosix(this.#platform) && (code === 126 || code === 127)
     let outcome: TurnOutcome
     if (turn.stopping) {
       outcome = { state: 'done', status: 'interrupted', text: partial }
     } else if (!turn.receivedEvent && (shellLaunchFailed || spawnFailed)) {
       const diagnostic = turn.processError || turn.stderr.trim()
       if (diagnostic) this.#log(`agy launch: ${diagnostic}`)
-      const notFound = (this.#platform === 'darwin' && code === 127)
+      const notFound = (isPosix(this.#platform) && code === 127)
         || (this.#platform === 'win32' && spawnFailed && turn.spawnErrorCode === 'ENOENT' && isDirectory(cwd))
       outcome = failure('turn_error', notFound ? CLI_NOT_FOUND : CLI_START_FAILURE, partial)
     } else if (code !== 0 || result?.status !== 'SUCCESS' || turn.processError || conversationId === null) {
@@ -365,7 +369,7 @@ export class AgyTurns {
   #agyEnv(guardPath = false): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env }
     delete env[TOKEN_ENV]
-    if (guardPath && this.#platform === 'darwin') {
+    if (guardPath && isGuardedPlatform(this.#platform)) {
       env.PATH = [binDir, process.env.PATH].filter(Boolean).join(':')
     }
     if (this.#platform === 'win32') {

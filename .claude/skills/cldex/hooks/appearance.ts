@@ -4,7 +4,7 @@ import type { Assignment, Effort, Kind, WorkerRun } from '../types/index.d.ts'
 export const MODEL_COLORS = new Map<string, Color>([
   ['astra', '#af87ff'], ['sol', '#5fafff'], ['terra', '#5fc86e'],
   ['fable', '#ff87af'], ['opus', '#d77758'], ['sonnet', 'claude'], ['haiku', '#f0b270'],
-  ['hydro', '#5fd7d7'], ['neon', '#af87ff'],
+  ['hydro', '#5fd7d7'], ['neon', '#af87ff'], ['carbon', '#c8d2dc'],
 ])
 
 export const RUNNER_COLORS: Record<Assignment['runner'], Color> = {
@@ -28,6 +28,7 @@ const SAMPLE_MS = 5000
 export function displayModel(model: Assignment['model']): string {
   if (model.startsWith('gemini-4-hydrogen-')) return 'hydro'
   if (model.startsWith('gemini-4-neon-')) return 'neon'
+  if (model.startsWith('gemini-4-carbon-')) return 'carbon'
   return model.replace(/^gpt-[\d.]+-/, '')
 }
 

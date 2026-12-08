@@ -5,14 +5,18 @@ import { isObject } from './json.ts'
 
 export const binDir = resolve(import.meta.dirname, '../bin')
 
+export function isGuardedPlatform(platform: NodeJS.Platform): boolean {
+  return platform === 'darwin' || platform === 'linux'
+}
+
 export function sessionExports(platform: NodeJS.Platform, dir: string): string {
-  if (platform !== 'darwin') return ''
+  if (!isGuardedPlatform(platform)) return ''
   const quoted = "'" + dir.replaceAll("'", "'\\''") + "'"
   return `export PATH=${quoted}:"$PATH"\nunset CLDEX_KILL_ROOT\n`
 }
 
 export function threadEnvironment(platform: NodeJS.Platform, policy: unknown, pid: number, relayPath = process.env.PATH) {
-  if (platform !== 'darwin') return undefined
+  if (!isGuardedPlatform(platform)) return undefined
   const set = isObject(policy) && isObject(policy.set) ? policy.set : {}
   const path = set.PATH === undefined ? relayPath : set.PATH
   if (typeof path !== 'string' || !path) return undefined

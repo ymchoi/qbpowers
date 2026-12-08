@@ -38,8 +38,7 @@ export const KINDS = {
 } as const satisfies Record<Kind, { title: string; description: string }>
 
 export const WORKER_PROMPT = 'You cannot reach the user, but the agent that launched you can answer you. If you cannot go on without a decision or a fact only it can give, end your turn with the question; it will answer and you will continue from where you stopped. Otherwise decide yourself and state the assumption. End your final message with what the task asked for, the evidence for it, and anything left undone or unverified.'
-import type { ActiveSelection, Assignment, ClaudeColumn, CodexColumn, Effort, GeminiColumn, GeminiEffort, Kind } from '../types/index.d.ts'
-import { isCodexColumn, isGeminiColumn } from './settings'
+import type { Assignment, Effort, GeminiEffort, HostCapabilities, Kind, Level, Runner, Runners, Selection } from '../types/index.d.ts'
 
 
 export const RUNNER_NAMES = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' } as const
@@ -50,27 +49,36 @@ export const RELAY_PREFIXES = {
 export const NONE_DENIAL = 'cldex is set to none: start no subagents and do the work yourself.'
 export const OFF_DENIAL = 'The user turned cldex off, so its workers take no new tasks. Start a new subagent for this task now and give it the context it needs.'
 export const COMPUTER_DENIAL = 'A Computer Use worker is already running: one at a time. Wait for it to finish.'
-export const GEMINI_PLATFORM_DENIAL = 'Gemini workers support macOS and Windows only.'
+export const GEMINI_PLATFORM_DENIAL = 'Gemini workers support macOS, Windows and Linux only.'
 
-export function supportsGemini(platform: string | undefined): boolean {
-  return platform === 'macos' || platform === 'windows'
+const CODE_MODE_ON = new Set(['1', 'true', 'yes', 'on'])
+
+export function isCodeMode(value: string | undefined): boolean {
+  return value !== undefined && CODE_MODE_ON.has(value.trim().toLowerCase())
+}
+
+export function hostCapabilities(platform: string | undefined, codeModeEnv?: string): HostCapabilities {
+  return {
+    gemini: platform === 'macos' || platform === 'windows' || platform === 'linux',
+    claudeComputerUse: platform === 'macos' && !isCodeMode(codeModeEnv),
+  }
 }
 
 function relayPrefix(runner: string): string {
   return `[cldex] This task runs on ${runner} through the cldex mod. If you are a Claude model reading this, the mod did not answer: reply only "cldex did not answer; the task was not run." and do nothing else.\n\n`
 }
 
+type CodexColumn = 'codex' | 'codex-light' | 'codex-lighter' | 'codex-max'
+type ClaudeColumn = 'claude' | 'claude-light' | 'claude-lighter' | 'claude-max'
+type GeminiColumn = 'gemini' | 'gemini-light' | 'gemini-lighter' | 'gemini-max'
 type RouteKind = Exclude<Kind, 'light-review' | 'slop-review'>
-export const ROUTE_KINDS = [
-  'hard', 'deep-review', 'writing', 'general', 'research', 'simple', 'computer-use',
-] as const satisfies readonly RouteKind[]
 const CODEX_MODELS = { astra: 'gpt-6.2-astra', sol: 'gpt-6.2-sol' } as const
-const GEMINI_MODELS = { hydro: 'gemini-4-hydrogen', neon: 'gemini-4-neon' } as const
+const GEMINI_MODELS = { hydro: 'gemini-4-hydrogen', neon: 'gemini-4-neon', carbon: 'gemini-4-carbon' } as const
 type CodexRoute = [keyof typeof CODEX_MODELS, Effort]
 type ClaudeRoute = ['opus' | 'fable', Effort]
 type GeminiRoute = [keyof typeof GEMINI_MODELS, GeminiEffort]
 const CODEX_ROUTES: Record<RouteKind, Record<CodexColumn, CodexRoute>> = {
-  hard:           { 'codex-lighter': ['sol', 'xhigh'],  'codex-light': ['sol', 'max'],    codex: ['astra', 'xhigh'], 'codex-max': ['astra', 'xhigh'] },
+  hard:           { 'codex-lighter': ['sol', 'xhigh'],  'codex-light': ['sol', 'max'],    codex: ['astra', 'xhigh'], 'codex-max': ['astra', 'max'] },
   'deep-review':  { 'codex-lighter': ['sol', 'high'],   'codex-light': ['sol', 'xhigh'],  codex: ['sol', 'max'],     'codex-max': ['astra', 'xhigh'] },
   writing:        { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['sol', 'high'],   codex: ['sol', 'xhigh'],   'codex-max': ['sol', 'max'] },
   general:        { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['sol', 'high'],   codex: ['sol', 'xhigh'],   'codex-max': ['sol', 'max'] },
@@ -79,7 +87,7 @@ const CODEX_ROUTES: Record<RouteKind, Record<CodexColumn, CodexRoute>> = {
   'computer-use': { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['sol', 'medium'], codex: ['sol', 'xhigh'],   'codex-max': ['sol', 'xhigh'] },
 }
 const CLAUDE_ROUTES: Record<RouteKind, Record<ClaudeColumn, ClaudeRoute>> = {
-  hard:           { 'claude-lighter': ['opus', 'high'],   'claude-light': ['opus', 'xhigh'], claude: ['opus', 'max'],   'claude-max': ['fable', 'high'] },
+  hard:           { 'claude-lighter': ['opus', 'high'],   'claude-light': ['opus', 'xhigh'], claude: ['opus', 'max'],   'claude-max': ['fable', 'max'] },
   'deep-review':  { 'claude-lighter': ['opus', 'high'],   'claude-light': ['opus', 'high'],  claude: ['opus', 'xhigh'], 'claude-max': ['opus', 'max'] },
   writing:        { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'xhigh'], 'claude-max': ['opus', 'max'] },
   general:        { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'xhigh'], 'claude-max': ['opus', 'max'] },
@@ -87,12 +95,8 @@ const CLAUDE_ROUTES: Record<RouteKind, Record<ClaudeColumn, ClaudeRoute>> = {
   simple:         { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'high'],  'claude-max': ['opus', 'xhigh'] },
   'computer-use': { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'high'],  'claude-max': ['opus', 'high'] },
 }
-const EQUIVALENT_CODEX_COLUMN: Record<ClaudeColumn | GeminiColumn, CodexColumn> = {
-  'claude-lighter': 'codex-lighter', 'claude-light': 'codex-light', claude: 'codex', 'claude-max': 'codex-max',
-  'gemini-lighter': 'codex-lighter', 'gemini-light': 'codex-light', gemini: 'codex', 'gemini-max': 'codex-max',
-}
 const GEMINI_ROUTES: Record<Exclude<RouteKind, 'computer-use'>, Record<GeminiColumn, GeminiRoute>> = {
-  hard:          { 'gemini-lighter': ['hydro', 'xhigh'], 'gemini-light': ['neon', 'high'],   gemini: ['neon', 'xhigh'],  'gemini-max': ['neon', 'xhigh'] },
+  hard:          { 'gemini-lighter': ['hydro', 'xhigh'], 'gemini-light': ['neon', 'high'],   gemini: ['neon', 'xhigh'],  'gemini-max': ['carbon', 'high'] },
   'deep-review': { 'gemini-lighter': ['hydro', 'xhigh'], 'gemini-light': ['hydro', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
   writing:       { 'gemini-lighter': ['hydro', 'high'],  'gemini-light': ['hydro', 'high'],  gemini: ['hydro', 'xhigh'], 'gemini-max': ['neon', 'high'] },
   general:       { 'gemini-lighter': ['hydro', 'high'],  'gemini-light': ['hydro', 'high'],  gemini: ['hydro', 'xhigh'], 'gemini-max': ['neon', 'high'] },
@@ -100,6 +104,21 @@ const GEMINI_ROUTES: Record<Exclude<RouteKind, 'computer-use'>, Record<GeminiCol
   simple:        { 'gemini-lighter': ['hydro', 'high'],  'gemini-light': ['hydro', 'high'],  gemini: ['hydro', 'xhigh'], 'gemini-max': ['neon', 'high'] },
 }
 export const TIERS = { normal: 'default', fast: 'priority', ultrafast: 'ultrafast' } as const
+export const RUNNERS = ['codex', 'claude', 'gemini'] as const satisfies readonly Runner[]
+export const LEVELS = ['lighter', 'light', 'normal', 'max'] as const satisfies readonly Level[]
+export const KIND_IDS = [
+  'hard', 'deep-review', 'writing', 'general', 'light-review', 'slop-review', 'research', 'simple', 'computer-use',
+] as const satisfies readonly Kind[]
+
+const CODEX_COLUMNS: Record<Level, CodexColumn> = {
+  lighter: 'codex-lighter', light: 'codex-light', normal: 'codex', max: 'codex-max',
+}
+const CLAUDE_COLUMNS: Record<Level, ClaudeColumn> = {
+  lighter: 'claude-lighter', light: 'claude-light', normal: 'claude', max: 'claude-max',
+}
+const GEMINI_COLUMNS: Record<Level, GeminiColumn> = {
+  lighter: 'gemini-lighter', light: 'gemini-light', normal: 'gemini', max: 'gemini-max',
+}
 
 export function kindOf(type: string): Kind | undefined {
   if (!type.startsWith('cldex:')) return undefined
@@ -107,25 +126,69 @@ export function kindOf(type: string): Kind | undefined {
   return Object.hasOwn(KINDS, kind) ? kind as Kind : undefined
 }
 
-export function assign(selection: ActiveSelection, kind: Kind, platform: string | undefined): Assignment {
-  const { setting, speed } = selection
-  const row = kind === 'light-review' || kind === 'slop-review' ? 'general' : kind
-  if (isCodexColumn(setting)) return codexAssignment(row, setting, speed)
-  if (isGeminiColumn(setting)) {
-    if (row === 'computer-use') return codexAssignment(row, EQUIVALENT_CODEX_COLUMN[setting], 'normal')
-    const [model, effort] = GEMINI_ROUTES[row][setting]
-    return { runner: 'gemini', model: `${GEMINI_MODELS[model]}-${effort}`, effort, tier: 'default' }
-  }
-  if (row === 'computer-use' && platform !== 'macos') {
-    return codexAssignment(row, EQUIVALENT_CODEX_COLUMN[setting], 'normal')
-  }
-  const [model, effort] = CLAUDE_ROUTES[row][setting]
-  return { runner: 'claude', model, effort, tier: 'default' }
+export function canUse(kind: Kind, runner: Runner, capabilities: HostCapabilities): boolean {
+  if (runner === 'gemini') return kind !== 'computer-use' && capabilities.gemini
+  if (runner === 'claude') return kind !== 'computer-use' || capabilities.claudeComputerUse
+  return true
 }
 
-function codexAssignment(row: RouteKind, setting: CodexColumn, speed: ActiveSelection['speed']): Assignment {
-  const [model, effort] = CODEX_ROUTES[row][setting]
-  return { runner: 'codex', model: CODEX_MODELS[model], effort, tier: TIERS[speed] }
+export function computerUseRunner(chosen: Runner, capabilities: HostCapabilities): Runner {
+  return canUse('computer-use', chosen, capabilities) ? chosen : 'codex'
+}
+
+export function usableRunners(kind: Kind, capabilities: HostCapabilities): readonly Runner[] {
+  return RUNNERS.filter(runner => canUse(kind, runner, capabilities))
+}
+
+export function availableHeaderRunners(capabilities: HostCapabilities): readonly Runner[] {
+  return capabilities.gemini ? RUNNERS : ['codex', 'claude']
+}
+
+export function preset(runner: Runner, capabilities: HostCapabilities): Runners {
+  const computerUse = computerUseRunner(runner, capabilities)
+  return {
+    hard: runner,
+    'deep-review': runner,
+    writing: runner,
+    general: runner,
+    'light-review': runner,
+    'slop-review': runner,
+    research: runner,
+    simple: runner,
+    'computer-use': computerUse,
+  }
+}
+
+export function normalizeComputerUse(runners: Runners, capabilities: HostCapabilities): Runners {
+  return { ...runners, 'computer-use': computerUseRunner(runners['computer-use'], capabilities) }
+}
+
+export function routePreview(
+  kind: Kind, runner: Runner, level: Level, capabilities: HostCapabilities,
+): readonly [string, Effort] | null {
+  if (!canUse(kind, runner, capabilities)) return null
+  const row = kind === 'light-review' || kind === 'slop-review' ? 'general' : kind
+  if (row !== 'computer-use' && runner === 'gemini') return GEMINI_ROUTES[row][GEMINI_COLUMNS[level]]
+  if (runner === 'claude') return CLAUDE_ROUTES[row][CLAUDE_COLUMNS[level]]
+  return CODEX_ROUTES[row][CODEX_COLUMNS[level]]
+}
+
+export function assign(
+  selection: Pick<Selection, 'level' | 'speed' | 'runners'>, kind: Kind, capabilities: HostCapabilities,
+): Assignment {
+  const row = kind === 'light-review' || kind === 'slop-review' ? 'general' : kind
+  const chosen = selection.runners[kind]
+  const runner = row === 'computer-use' ? computerUseRunner(chosen, capabilities) : chosen
+  if (row !== 'computer-use' && runner === 'gemini') {
+    const [model, effort] = GEMINI_ROUTES[row][GEMINI_COLUMNS[selection.level]]
+    return { runner: 'gemini', model: `${GEMINI_MODELS[model]}-${effort}`, effort, tier: 'default' }
+  }
+  if (runner === 'claude') {
+    const [model, effort] = CLAUDE_ROUTES[row][CLAUDE_COLUMNS[selection.level]]
+    return { runner: 'claude', model, effort, tier: 'default' }
+  }
+  const [model, effort] = CODEX_ROUTES[row][CODEX_COLUMNS[selection.level]]
+  return { runner: 'codex', model: CODEX_MODELS[model], effort, tier: TIERS[selection.speed] }
 }
 
 export function resumedAssignment(kind: Kind, kept: Assignment, current: Assignment): Assignment | { deny: string } {

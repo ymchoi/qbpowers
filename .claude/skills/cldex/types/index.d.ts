@@ -1,22 +1,35 @@
-export type CodexColumn = 'codex' | 'codex-light' | 'codex-lighter' | 'codex-max'
-export type ClaudeColumn = 'claude' | 'claude-light' | 'claude-lighter' | 'claude-max'
-export type GeminiColumn = 'gemini' | 'gemini-light' | 'gemini-lighter' | 'gemini-max'
-export type Column = CodexColumn | ClaudeColumn | GeminiColumn
-export type Setting = Column | 'none' | 'off'
+export type Runner = 'codex' | 'claude' | 'gemini'
+export type Level = 'lighter' | 'light' | 'normal' | 'max'
 export type Speed = 'normal' | 'fast' | 'ultrafast'
-export type ActiveSelection =
-  | { setting: CodexColumn; speed: Speed }
-  | { setting: ClaudeColumn | GeminiColumn; speed: 'normal' }
-export type Selection = ActiveSelection | { setting: 'none' | 'off'; speed: 'normal' }
-
+export type Mode = 'on' | 'none' | 'off'
 export type Kind =
   | 'hard' | 'deep-review' | 'writing' | 'general' | 'light-review' | 'slop-review'
   | 'research' | 'simple' | 'computer-use'
+export type Runners = Record<Kind, Runner>
+export type Selection = {
+  mode: Mode
+  level: Level
+  speed: Speed
+  runners: Runners
+}
+export type HostCapabilities = {
+  gemini: boolean
+  claudeComputerUse: boolean
+}
+export type PickerRow = 'mode' | 'speed' | 'level' | 'mix' | 'runner' | Kind
+export type PickerState = {
+  session: Selection
+  draft: Selection
+  slot: Runners | null
+  custom: Runners | null
+  focus: PickerRow | null
+  capabilities: HostCapabilities
+}
 export type ClaudeModel = 'fable' | 'opus' | 'sonnet' | 'haiku'
 export type CodexModel = 'gpt-6.2-astra' | 'gpt-6.2-sol' | 'gpt-6.1-terra'
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type GeminiEffort = Exclude<Effort, 'max'>
-export type GeminiModel = `gemini-4-${'hydrogen' | 'neon'}-${GeminiEffort}`
+export type GeminiModel = `gemini-4-${'hydrogen' | 'neon' | 'carbon'}-${GeminiEffort}`
 export type Assignment =
   | { runner: 'claude'; model: ClaudeModel; effort: Effort; tier: 'default' }
   | { runner: 'codex'; model: CodexModel; effort: Effort; tier: 'default' | 'priority' | 'ultrafast' }
@@ -50,7 +63,7 @@ declare module 'claude-code' {
   interface PluginState {
     cldex: {
       selection: Selection
-      focusedSetting: Setting
+      picker: PickerState | null
       wasEnabled: boolean
       rulesHash: string | null
       pendingActivation: { before: 'none' | 'off'; wasEnabled: boolean } | null
