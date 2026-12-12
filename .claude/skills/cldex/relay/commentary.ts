@@ -1,4 +1,4 @@
-import { isTimestamp, type CommentaryMessage, type CommentaryTurn } from './api.ts'
+import { isTimestamp, type CommentaryMessage, type CommentaryPage } from './api.ts'
 import { rpcObject, rpcString } from './app-server.ts'
 import type { JsonObject } from './json.ts'
 
@@ -12,17 +12,18 @@ export function commentaryMessage(item: JsonObject, time?: unknown): CommentaryM
   }
 }
 
-export function commentaryHistory(result: JsonObject): CommentaryTurn[] {
-  const { turns } = rpcObject(result.thread, 'thread/read thread')
-  if (!Array.isArray(turns)) throw new Error('Invalid thread/read turns')
-  return turns.map(value => {
-    const turn = rpcObject(value, 'thread/read turn')
-    if (!Array.isArray(turn.items)) throw new Error('Invalid thread/read items')
+export function commentaryPage(result: JsonObject): CommentaryPage {
+  const { data, nextCursor } = result
+  if (!Array.isArray(data)) throw new Error('Invalid thread/turns/list data')
+  const turns = data.toReversed().map(value => {
+    const turn = rpcObject(value, 'thread/turns/list turn')
+    if (!Array.isArray(turn.items)) throw new Error('Invalid thread/turns/list items')
     const messages: CommentaryMessage[] = []
     for (const value of turn.items) {
-      const message = commentaryMessage(rpcObject(value, 'thread/read item'))
+      const message = commentaryMessage(rpcObject(value, 'thread/turns/list item'))
       if (message) messages.push(message)
     }
-    return { id: rpcString(turn.id, 'thread/read turn id'), messages }
+    return { id: rpcString(turn.id, 'thread/turns/list turn id'), messages }
   })
+  return nextCursor === null ? { turns } : { turns, nextCursor: rpcString(nextCursor, 'thread/turns/list nextCursor') }
 }

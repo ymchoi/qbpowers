@@ -3,12 +3,12 @@ import type {
   Timer, TurnStepChunk, TurnStepInput, TurnStepResult, TurnStepThinkingChunk, UiPressArgument,
 } from 'claude-code'
 import type { TurnState } from '../relay/api'
-import type { Tier } from '../relay/api'
+import type { RelayRunner, Tier } from '../relay/api'
 import type { HostCapabilities, Kind, PickerRow, PickerState, PromptText, Runners, Selection, TurnLease, Worker } from '../types/index.d.ts'
 import { refreshMessages, registerMessages, selectWorker, updateMessages } from './messages'
 import {
-  claudeRise, displayModel, EFFORT_COLORS, ELAPSED_COLUMNS, KIND_COLORS, MODEL_COLORS, RISE_MS, RUNNER_COLORS, speedWord, TOKEN_COLUMNS,
-  tokenText, workerElapsed,
+  claudeRequestDifferences, claudeRise, displayModel, EFFORT_COLORS, ELAPSED_COLUMNS, KIND_COLORS, MODEL_COLORS, RISE_MS,
+  RUNNER_COLORS, speedWord, TOKEN_COLUMNS, tokenText, workerElapsed,
 } from './appearance'
 import { promptTexts, relayInput } from './conversation'
 import {
@@ -20,9 +20,9 @@ import {
   RelayUnavailable, startTurn, steerTurn, stopTurn, takeSlot,
 } from './relay-client'
 import {
-  GEMINI_PLATFORM_DENIAL, assign, COMPUTER_DENIAL, hostCapabilities, isObject, kindOf, KINDS,
+  GEMINI_PLATFORM_DENIAL, assign, COMPUTER_DENIAL, DIRECT_COMPUTER_DENIAL, hostCapabilities, isObject, kindOf, KINDS,
   NONE_DENIAL, normalizeComputerUse, OFF_DENIAL, parseWorkerPrompt, preset, resumedAssignment, RUNNER_NAMES, spawnPrompt,
-  TIERS, WORKER_PROMPT,
+  TIERS, WORKER_COMPUTER_DENIAL, WORKER_PROMPT,
 } from './routing'
 import {
   defaultSelection, fallbackSelection, hasAnyCodex, headerValue, isSelection, normalizeSelection,
@@ -49,9 +49,10 @@ const BAND_REFUSALS: Record<Refused['refused'], string> = {
   none: 'cldex 설정이 none이라 메시지를 보내지 않았습니다.',
   'computer-use': '다른 Computer Use 워커가 실행 중이라 메시지를 보내지 않았습니다.',
   workroot: '워커의 작업 폴더가 없어 메시지를 보내지 않았습니다.',
+  platform: '이 플랫폼에서는 Gemini 워커를 지원하지 않아 메시지를 보내지 않았습니다.',
 }
 type SpawnAssignment = { result: AgentSpawnResult; worker?: Worker }
-type Refused = { refused: 'none' | 'off' | 'runner' | 'computer-use' | 'workroot'; deny: string }
+type Refused = { refused: 'none' | 'off' | 'runner' | 'computer-use' | 'workroot' | 'platform'; deny: string }
 type RulesText = { text: string; hash: string; changed: boolean }
 type HostInfo = { platform: string | undefined; capabilities: HostCapabilities }
 
@@ -220,6 +221,15 @@ export const register: Register = on => {
     return result
   })
 
+  on('tool.check', { tool: /^mcp__(?:computer-use|claude-in-chrome)__/ }, async ($, e, next) => {
+    if (await selectionMode($) !== 'on') return next(e)
+    const worker = e.agentId ? (await $.state.get({ plugin: 'cldex', key: 'worker', id: e.agentId })).value : null
+    if (worker?.kind === 'computer-use' && worker.assignment.runner === 'claude') return next(e)
+    return { decision: 'deny', reason: e.agentId ? WORKER_COMPUTER_DENIAL : DIRECT_COMPUTER_DENIAL }
+  }).catch((_, e, next) => next.called ? next(e) : {
+    decision: 'deny', reason: e.agentId ? WORKER_COMPUTER_DENIAL : DIRECT_COMPUTER_DENIAL,
+  })
+
   on('agent.spawn', async ($, e, next) => {
     const loadHost = capabilityLoader($)
     const selection = await readSessionSelection($, loadHost)
@@ -228,9 +238,12 @@ export const register: Register = on => {
     const kind = kindOf(e.subagentType)
     const resumeId = e.resume?.agentId
     if (resumeId) {
-      return spawnResult(await resumeGate($, resumeId, kind, selection, () => next(e), loadHost, { deny: GEMINI_PLATFORM_DENIAL }))
+      return spawnResult(await resumeGate($, resumeId, kind, selection, () => next(e), loadHost))
     }
     if (!kind || selection.mode !== 'on') return next(e)
+    if (e.name !== undefined || e.isTeammate) {
+      return { deny: 'Do not pass name when spawning a cldex worker: naming one can launch a teammate instead of a plain worker. Spawn the worker again without name.' }
+    }
 
     return spawnResult(await oneComputerUse($, kind, undefined, () => {
       const pending = (async (): Promise<SpawnAssignment> => {
@@ -268,9 +281,11 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     const id = e.agentId
-    if (id && e.text.trim()) {
+    if (id) {
       const { value: worker } = await $.state.get({ plugin: 'cldex', key: 'worker', id })
-      if (worker && worker.assignment.runner !== 'claude') {
+      if (worker?.assignment.runner === 'claude') {
+        await markClaudeTurnStarting($, id)
+      } else if (worker && e.text.trim()) {
         await $.state.set({ plugin: 'cldex', key: 'wakeText', id }, { turnId: e.turnId, text: e.text, prompts: [] })
       }
     }
@@ -301,6 +316,8 @@ export const register: Register = on => {
     const { assignment } = worker
     const runRef = { plugin: 'cldex', key: 'workerRun', id } as const
     let { value: run = IDLE_RUN } = await $.state.get(runRef)
+    const keptTokens = worker.geminiTokens ?? 0
+    if (keptTokens > run.tokens) run = { ...run, tokens: keptTokens }
     async function* showWaiting(text: string): AsyncGenerator<TurnStepThinkingChunk, void> {
       if (next.signal.aborted) return
       if (run.progress !== text) {
@@ -356,6 +373,8 @@ export const register: Register = on => {
       if (next.signal.aborted) return yield* answer(e, '')
       const started = await startTurn($, lease.relay, {
         id, input, cwd: worker.cwd, conversationId, outputSchema: worker.outputSchema, runner: assignment.runner,
+        ...(assignment.runner === 'gemini' && conversationId !== null && worker.outputSchema == null
+          && { priorTokens: run.tokens }),
         model: assignment.model, effort: assignment.effort, tier,
         computerUse: worker.kind === 'computer-use',
       })
@@ -373,12 +392,13 @@ export const register: Register = on => {
       }
       while (!next.signal.aborted) {
         const result = await readTurn($, lease.relay, id)
-        if (result.conversationId && conversationId !== result.conversationId) {
-          conversationId = result.conversationId
-          await rememberGeminiConversation($, id, conversationId)
-        }
         const done = result.state === 'done'
         const tokens = Math.max(run.tokens, result.tokens)
+        const sampledId = result.conversationId ?? conversationId
+        if (assignment.runner === 'gemini' && (sampledId !== conversationId || tokens > run.tokens)) {
+          await rememberGeminiConversation($, id, sampledId, tokens)
+        }
+        conversationId = sampledId
         const risenAt = result.risenAt ?? run.risenAt
         const sampled = assignment.runner === 'gemini' ? tokens : result.tokens
         const progress = done || next.signal.aborted ? null : `${RUNNER_NAMES[assignment.runner]} is running (${sampled} tokens so far).`
@@ -427,11 +447,12 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt', surface: 'terminal' }, async ($, e, next) => {
     const agentId = e.props.view.agentId
     const worker = await selectWorker($, agentId)
+    const runner = worker?.assignment.runner
     if (!agentId || e.props.hasSurvey) return next(e)
-    if (worker?.assignment.runner !== 'codex' || !await messageableAgent($, agentId)) return next(e)
+    if ((runner !== 'codex' && runner !== 'gemini') || !await messageableAgent($, agentId)) return next(e)
     const { Input } = $.ui.resolve(e)
-    return <Input key={agentId} label="Codex" placeholder="워커에게 메시지 보내기" submitLabel="보내기"
-      onSubmit={text => sendFromWorkerView($, agentId, text)} />
+    return <Input key={agentId} label={RUNNER_NAMES[runner]} placeholder="워커에게 메시지 보내기" submitLabel="보내기"
+      onSubmit={text => sendFromWorkerView($, agentId, runner, text)} />
   })
 
   on('ui.focus', { component: 'Pane', requestId: SETTING_PICK }, async ($, e, next) => {
@@ -566,7 +587,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
-    const { id, rowIds, tokenCount, tokenSamples } = e.props
+    const { id, rowIds, tokenCount, tokenSamples, lastRequest, columns } = e.props
     const { value: worker } = await $.state.get({ plugin: 'cldex', key: 'worker', id })
     if (!worker) return next(e)
     const workerReads = []
@@ -581,9 +602,10 @@ export const register: Register = on => {
     const { kind, assignment } = worker
     const { effort, tier } = assignment
     const model = displayModel(assignment.model)
+    const actual = await claudeRequestDifferences($, assignment, run, lastRequest)
     const speed = speedWord(tier)
     const hasClaudeUsage = assignment.runner === 'claude' && !run.waiting
-    const tokens = tokenText(hasClaudeUsage ? tokenCount : run.tokens)
+    const tokens = tokenText(hasClaudeUsage ? tokenCount : Math.max(run.tokens, workerRecord(worker).geminiTokens ?? 0))
     const risenAt = hasClaudeUsage ? claudeRise(tokenSamples, now, run.startedAt, run.risenAt) : run.risenAt
     const elapsed = workerElapsed(run, now)
     const widths = { model: 0, effort: 0, speed: 0, kind: 0 }
@@ -598,7 +620,15 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e)
     const { Box, Text } = elements
     const Client = 'Client' in elements ? elements.Client : undefined
-    return (
+    const effortGap = widths.speed ? 1 : 2
+    const speedColumns = widths.speed ? widths.speed + 2 : 0
+    const titleStart = ELAPSED_COLUMNS + 2 + widths.model + 1 + widths.effort + effortGap +
+      speedColumns + TOKEN_COLUMNS + 2 + widths.kind + 2
+    const titleColumns = (columns ?? Infinity) - titleStart
+    const onNextLine = actual.length > titleColumns && actual.length > 0
+    const inline = actual.length > 0 && !onNextLine
+    const indicator = actual && <Text weight="bold">{actual}</Text>
+    const row = (
       <Box mono flexDirection="row" flexWrap="nowrap" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
         <Box width={ELAPSED_COLUMNS} justifyContent="flex-end" flexShrink={0} marginRight={2}>
           <Text wrap="clip" maxLines={1}>{elapsed}</Text>
@@ -606,7 +636,7 @@ export const register: Register = on => {
         <Box width={widths.model} flexShrink={0} marginRight={1}>
           <Text color={MODEL_COLORS.get(model)}>{model}</Text>
         </Box>
-        <Box width={widths.effort} flexShrink={0} marginRight={widths.speed ? 1 : 2}>
+        <Box width={widths.effort} flexShrink={0} marginRight={effortGap}>
           <Text color={EFFORT_COLORS[effort]} weight={effort === 'max' ? 'bold' : undefined}>{effort}</Text>
         </Box>
         {widths.speed > 0 && (
@@ -625,11 +655,17 @@ export const register: Register = on => {
         <Box width={widths.kind} flexShrink={0} marginRight={2}>
           <Text color={KIND_COLORS[kind]}>{KINDS[kind].title}</Text>
         </Box>
-        <Box flexGrow={1} flexShrink={1} minWidth={0}>
-          <Text wrap="truncate-end" maxLines={1}>{worker.title}</Text>
+        <Box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+          {inline && <Box width={actual.length} flexShrink={0}>{indicator}</Box>}
+          {(!inline || titleColumns > actual.length + 1) && (
+            <Box flexShrink={1} minWidth={0}>
+              <Text wrap="truncate-end" maxLines={1}>{inline ? ' ' : ''}{worker.title}</Text>
+            </Box>
+          )}
         </Box>
       </Box>
     )
+    return onNextLine ? <Box mono flexDirection="column" flexShrink={1} minWidth={0}>{row}{indicator}</Box> : row
   })
 }
 
@@ -654,6 +690,12 @@ async function coerceSelection(
     ? fallbackSelection(capabilities)
     : defaultSelection(await readStoreDefaults($, capabilities), capabilities, parsed.mode)
   return selectionFromLegacy(parsed, raw.speed, fallback, capabilities)
+}
+
+async function selectionMode($: EngineInterface): Promise<Selection['mode']> {
+  const { value: raw } = await $.state.get(SELECTION)
+  if (isSelection(raw)) return raw.mode
+  return (isObject(raw) ? parseLegacySetting(raw.setting)?.mode : undefined) ?? 'off'
 }
 
 async function readSessionSelection(
@@ -688,6 +730,12 @@ async function recordClaudeTokens($: EngineInterface, id: string): Promise<void>
   await $.state.set(ref, { ...run, tokens: agent.tokenCount, risenAt: risenAt ?? now })
 }
 
+async function markClaudeTurnStarting($: EngineInterface, id: string): Promise<void> {
+  const ref = { plugin: 'cldex', key: 'workerRun', id } as const
+  const { value: run = IDLE_RUN } = await $.state.get(ref)
+  await $.state.set(ref, { ...run, requestStartedAt: await $.clock.now() })
+}
+
 async function workrootDenial($: EngineInterface, path: string, wake: boolean): Promise<string | undefined> {
   let issue: string
   try {
@@ -702,14 +750,14 @@ async function workrootDenial($: EngineInterface, path: string, wake: boolean): 
 
 function resumeGate<T>(
   $: EngineInterface, id: string, kind: Kind | undefined, selection: Selection, resume: () => Promise<T>,
-  loadHost: () => Promise<HostInfo>, unsupportedGemini?: T,
+  loadHost: () => Promise<HostInfo>,
 ): Promise<T | Refused> {
-  return oneComputerUse($, kind, id, () => resumeWorker($, id, selection, resume, loadHost, unsupportedGemini))
+  return oneComputerUse($, kind, id, () => resumeWorker($, id, selection, resume, loadHost))
 }
 
 async function resumeWorker<T>(
   $: EngineInterface, id: string, selection: Selection, resume: () => Promise<T>,
-  loadHost: () => Promise<HostInfo>, unsupportedGemini: T | undefined,
+  loadHost: () => Promise<HostInfo>,
 ): Promise<T | Refused> {
   if (selection.mode === 'none') return { refused: 'none', deny: NONE_DENIAL }
   const ref = { plugin: 'cldex', key: 'worker', id } as const
@@ -720,10 +768,11 @@ async function resumeWorker<T>(
   const { capabilities } = await loadHost()
   const resumed = resumedAssignment(kind, assignment, assign(selection, kind, capabilities))
   if ('deny' in resumed) return { refused: 'runner', deny: resumed.deny }
-  if (unsupportedGemini !== undefined && resumed.runner === 'gemini' && !capabilities.gemini) return unsupportedGemini
+  if (resumed.runner === 'gemini' && !capabilities.gemini) return { refused: 'platform', deny: GEMINI_PLATFORM_DENIAL }
   const deny = await workrootDenial($, cwd, true)
   if (deny !== undefined) return { refused: 'workroot', deny }
   if (resumed.model !== assignment.model || resumed.effort !== assignment.effort) {
+    if (resumed.runner === 'claude') await markClaudeTurnStarting($, id)
     await $.state.set(ref, { ...workerRecord(worker), assignment: resumed }, { ifVersion: version, lasts: 'transcript' })
   }
   return resume()
@@ -764,13 +813,13 @@ async function trackAssignment(
   }
 }
 
-async function sendFromWorkerView($: EngineInterface, agentId: string, text: string): Promise<void> {
+async function sendFromWorkerView($: EngineInterface, agentId: string, runner: RelayRunner, text: string): Promise<void> {
   if (!text.trim()) return
   try {
     if (!await messageableAgent($, agentId)) return $.ui.toast(STOPPED_WORKER_MESSAGE, VIEW_MESSAGE_TOAST)
     const result = await routeWorkerMessage($, agentId, text, () => sendFromBand($, agentId, text))
     if (!result.isDelivered) return $.ui.toast(result.reason, VIEW_MESSAGE_TOAST)
-    $.ui.toast(result.channel === 'steer' ? '실행 중인 Codex 턴에 메시지를 전달했습니다.'
+    $.ui.toast(result.channel === 'steer' ? `실행 중인 ${RUNNER_NAMES[runner]} 턴에 메시지를 전달했습니다.`
       : 'Claude Code로 보냈습니다. 유휴 워커를 깨우거나 다음 턴까지 대기합니다.', VIEW_MESSAGE_TOAST)
   } catch (error) {
     $.ui.toast(errorText(error), VIEW_MESSAGE_TOAST)
@@ -794,8 +843,11 @@ async function routeWorkerMessage(
   $: EngineInterface, id: string, text: string, deliver: () => Promise<SessionSendResult>,
 ): Promise<RoutedMessage> {
   const lease = (await $.state.get({ plugin: 'cldex', key: 'lease', id }).catch(() => undefined))?.value
-  if (lease?.phase === 'codex') {
-    const steer = await steerTurn($, lease.relay, id, text)
+  const worker = lease?.phase === 'gemini'
+    ? (await $.state.get({ plugin: 'cldex', key: 'worker', id }).catch(() => undefined))?.value
+    : undefined
+  if (lease && lease.phase !== 'slot' && worker?.outputSchema == null) {
+    const steer = await steerTurn($, lease.relay, lease.phase, id, text)
     if (steer.status === 'accepted') return { isDelivered: true, channel: 'steer' }
     if (steer.status === 'uncertain') return { isDelivered: false, reason: steer.reason }
   }
@@ -819,15 +871,21 @@ async function takePendingPrompts($: EngineInterface, id: string): Promise<Promp
   }
 }
 
-async function rememberGeminiConversation($: EngineInterface, id: string, conversationId: string | undefined): Promise<void> {
+async function rememberGeminiConversation(
+  $: EngineInterface, id: string, conversationId: string | null | undefined, tokens = 0,
+): Promise<void> {
   if (!conversationId) return
   const ref = { plugin: 'cldex', key: 'worker', id } as const
   for (;;) {
     const { value: kept, version } = await $.state.get(ref)
     if (kept?.assignment.runner !== 'gemini') return
     const worker = workerRecord(kept)
-    if (worker.conversationId !== null) return
-    if ((await $.state.set(ref, { ...worker, conversationId }, { ifVersion: version, lasts: 'transcript' })).isSet) return
+    if (worker.conversationId !== null && worker.conversationId !== conversationId) return
+    const higher = tokens > (worker.geminiTokens ?? 0)
+    if (worker.conversationId === conversationId && !higher) return
+    if ((await $.state.set(ref, {
+      ...worker, conversationId, ...(higher && { geminiTokens: tokens }),
+    }, { ifVersion: version, lasts: 'transcript' })).isSet) return
   }
 }
 

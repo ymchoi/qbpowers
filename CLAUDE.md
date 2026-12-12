@@ -1,3 +1,2 @@
-- Project rules in `AGENTS.md` override Claude Code's defaults, including the session scratchpad for temporary files and the bypass-mode allowance to edit files with `sed` or heredocs.
-- If `WebFetch` or the `web-fetch` agent truncates a page, refuses a domain (`robots.txt`) or hits a 403/402 bot block, do not conclude anything from the result or quietly switch sources. Download the page with `curl -L -o` into `.temp_files/` and read it fully with `Read`.
-- Do not pass `name` when you spawn a subagent: a named one ignores the `effort` argument, and its result reaches you cut at 4,000 characters.
+- If `WebFetch` or the `web-fetch` agent summarizes or truncates a page, refuses a domain (`robots.txt`) or hits a 403/402 block, do not conclude anything from the result or quietly switch sources. Download the page with `curl -L -o` into a timestamped folder under `.temp_files/` and read the saved file in full.
+- Do not pass `name` when spawning a subagent: naming one can launch a teammate instead of a plain subagent and alter its effort and result delivery.

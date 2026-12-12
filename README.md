@@ -23,7 +23,7 @@ AGENTS.md, CLAUDE.md   개인 프로젝트에서 쓰는 규칙. 참고용이다.
 
 `/cldex`로 설정을 고르면 Claude 메인 에이전트는 그 세션에서 일을 종류별로 나누어 워커에게 맡긴다. Claude는 사용자와 대화하며 일을 조율하고, 워커가 실제 작업을 한다.
 
-Claude 워커는 `opus`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`, `sol`이다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `hydro`, `neon`, `carbon`이다.
+Claude 워커는 `opus`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `hydro`, `neon`, `carbon`이다.
 
 ### 설정
 
@@ -52,9 +52,7 @@ cldex를 켜면 Claude는 워커에게 시킬 일의 종류를 고르고, cldex�
 | Slop Review | 코드 변경에서 필요 없는 코드를 찾는 리뷰. General과 같은 모델을 쓴다. |
 | Research | 웹 검색과 외부 문서·오픈소스 조사. |
 | Simple | 해석할 여지가 없는 일. 찾기와 읽기, 목록 만들기, 테스트 실행과 결과 보고, 한두 파일의 내용이 정해진 수정, 기계적인 반복이 여기에 속한다. |
-| Computer Use | 화면과 마우스, 키보드로 데스크톱이나 브라우저를 다루는 일. 한 번에 하나만 실행한다. |
-
-Computer Use는 Gemini 워커가 맡지 않고, Claude 워커는 macOS에서만 맡는다. 그 밖에는 같은 단계의 Codex 워커가 맡는다.
+| Computer Use | 데스크톱이나 브라우저를 다루는 일. 한 번에 하나만 실행한다. |
 
 #### Claude 워커 중심
 
@@ -66,32 +64,30 @@ Computer Use는 Gemini 워커가 맡지 않고, Claude 워커는 macOS에서만 
 | General | opus medium | opus high | opus xhigh | opus max |
 | Research | opus high | opus xhigh | opus max | opus max |
 | Simple | opus medium | opus high | opus high | opus xhigh |
-| Computer Use (macOS) | opus medium | opus high | opus high | opus high |
-| Computer Use (다른 OS) | sol medium | sol medium | sol xhigh | sol xhigh |
+| Computer Use | opus medium | opus high | opus high | opus high |
 
 #### Codex 워커만 사용
 
 | 일 | codex-lighter | codex-light (추천) | codex | codex-max |
 |---|---|---|---|---|
-| Hard | sol xhigh | sol max | astra xhigh | astra max |
-| Deep Review | sol high | sol xhigh | sol max | astra xhigh |
-| Writing | sol medium | sol high | sol xhigh | sol max |
-| General | sol medium | sol high | sol xhigh | sol max |
-| Research | sol xhigh | sol max | sol max | sol max |
-| Simple | sol medium | sol medium | sol high | sol xhigh |
-| Computer Use | sol medium | sol medium | sol xhigh | sol xhigh |
+| Hard | astra high | astra xhigh | astra max | astra max |
+| Deep Review | astra medium | astra high | astra xhigh | astra max |
+| Writing | astra medium | astra medium | astra high | astra xhigh |
+| General | astra medium | astra medium | astra high | astra xhigh |
+| Research | astra xhigh | astra xhigh | astra xhigh | astra xhigh |
+| Simple | astra medium | astra medium | astra medium | astra high |
+| Computer Use | astra medium | astra medium | astra medium | astra high |
 
 #### Gemini 워커 중심
 
 | 일 | gemini-lighter | gemini-light | gemini | gemini-max |
 |---|---|---|---|---|
-| Hard | hydro xhigh | neon high | neon xhigh | carbon high |
-| Deep Review | hydro xhigh | hydro xhigh | neon high | neon xhigh |
-| Writing | hydro high | hydro high | hydro xhigh | neon high |
-| General | hydro high | hydro high | hydro xhigh | neon high |
-| Research | hydro xhigh | neon xhigh | neon xhigh | neon xhigh |
-| Simple | hydro high | hydro high | hydro xhigh | neon high |
-| Computer Use | sol medium | sol medium | sol xhigh | sol xhigh |
+| Hard | neon high | neon xhigh | carbon high | carbon high |
+| Deep Review | hydro xhigh | neon high | neon xhigh | carbon high |
+| Writing | hydro high | hydro xhigh | neon high | neon xhigh |
+| General | hydro high | hydro xhigh | neon high | neon xhigh |
+| Research | neon xhigh | neon xhigh | neon xhigh | neon xhigh |
+| Simple | hydro high | hydro xhigh | neon high | neon xhigh |
 
 ## context-doc
 
@@ -167,7 +163,6 @@ Claude는 질문마다 추천 답과 짧은 이유를 제시한다. 추천할 �
 - Gemini 워커를 쓰려면 같은 PATH에 로그인한 Antigravity CLI(`agy`)가 있어야 한다.
 - context-doc을 쓰려면 프로젝트의 Python 환경에 `tiktoken`을 설치한다.
 - cldex의 리뷰 워커는 프로젝트 `AGENTS.md`의 `## Comments` 절과 `## Code Changes` 절을 기준으로 검토한다. 이 두 절이 없으면 이 저장소의 [AGENTS.md](AGENTS.md)에서 복사해 넣는다.
-- 내 환경에서는 이름을 붙여 띄운 서브에이전트가 지정한 effort를 무시했고, 결과도 4,000자에서 잘렸다. 그래서 [CLAUDE.md](CLAUDE.md)는 서브에이전트에 이름을 붙이지 못하게 한다.
 
 ## 라이선스
 

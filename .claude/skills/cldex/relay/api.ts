@@ -1,4 +1,4 @@
-export const API_VERSION = 12
+export const API_VERSION = 15
 export const WORKER_CAP = 32
 export const TOKEN_ENV = 'CLDEX_RELAY_TOKEN'
 
@@ -29,6 +29,7 @@ export type TurnStartRequest = {
   id: string
   runner: RelayRunner
   conversationId: string | null
+  priorTokens?: number
   input: string
   model: string
   effort: string
@@ -58,6 +59,7 @@ export type TurnUsage = { tokens: number; risenAt: number | null }
 
 export type CommentaryMessage = { id: string; time: number | null; text: string }
 export type CommentaryTurn = { id: string; messages: CommentaryMessage[] }
+export type CommentaryPage = { turns: CommentaryTurn[]; nextCursor?: string }
 
 export function isTimestamp(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 8.64e15)

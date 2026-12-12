@@ -26,7 +26,7 @@ export type PickerState = {
   capabilities: HostCapabilities
 }
 export type ClaudeModel = 'fable' | 'opus' | 'sonnet' | 'haiku'
-export type CodexModel = 'gpt-6.2-astra' | 'gpt-6.2-sol' | 'gpt-6.1-terra'
+export type CodexModel = 'gpt-6.3-astra' | 'gpt-6.2-sol' | 'gpt-6.1-terra'
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type GeminiEffort = Exclude<Effort, 'max'>
 export type GeminiModel = `gemini-4-${'hydrogen' | 'neon' | 'carbon'}-${GeminiEffort}`
@@ -43,13 +43,14 @@ export type WorkerDetails = {
   outputSchema: Record<string, unknown> | null
 }
 
-export type Worker = WorkerDetails & { conversationId: string | null }
+export type Worker = WorkerDetails & { conversationId: string | null; geminiTokens?: number }
 export type KeptWorker = Worker | (WorkerDetails & { threadId: string | null })
 
 export type WorkerRun = {
   waiting: boolean
   progress: string | null
   startedAt: number | null
+  requestStartedAt?: number
   tokens: number
   risenAt: number | null
 }

@@ -1,5 +1,5 @@
-import type { Color } from 'claude-code'
-import type { Assignment, Effort, Kind, WorkerRun } from '../types/index.d.ts'
+import type { AgentInfo, Color, EngineInterface } from 'claude-code'
+import type { Assignment, ClaudeModel, Effort, Kind, WorkerRun } from '../types/index.d.ts'
 
 export const MODEL_COLORS = new Map<string, Color>([
   ['astra', '#af87ff'], ['sol', '#5fafff'], ['terra', '#5fc86e'],
@@ -30,6 +30,31 @@ export function displayModel(model: Assignment['model']): string {
   if (model.startsWith('gemini-4-neon-')) return 'neon'
   if (model.startsWith('gemini-4-carbon-')) return 'carbon'
   return model.replace(/^gpt-[\d.]+-/, '')
+}
+
+async function claudeAliasId($: EngineInterface, model: ClaudeModel): Promise<string> {
+  switch (model) {
+    case 'fable': return await $.env.get('ANTHROPIC_DEFAULT_FABLE_MODEL') || 'claude-fable-5-2'
+    case 'opus': return await $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL') || 'claude-opus-5-5'
+    case 'sonnet': return await $.env.get('ANTHROPIC_DEFAULT_SONNET_MODEL') || 'claude-sonnet-5-5'
+    case 'haiku': return await $.env.get('ANTHROPIC_DEFAULT_HAIKU_MODEL') || 'claude-haiku-5-5'
+  }
+}
+
+export async function claudeRequestDifferences(
+  $: EngineInterface, assignment: Assignment, run: WorkerRun, request: AgentInfo['lastRequest'],
+): Promise<string> {
+  const startedAt = run.requestStartedAt ?? run.startedAt
+  if (assignment.runner !== 'claude' || run.waiting || startedAt === null || !request || request.at < startedAt) return ''
+  const assignedId = (await claudeAliasId($, assignment.model)).replace(/\[1m\]$/, '')
+  const differences = []
+  if (request.model !== assignedId) {
+    differences.push(request.model.replace(/^claude-/, ''))
+  }
+  if (request.effort !== assignment.effort) {
+    differences.push(request.effort === undefined ? 'none' : String(request.effort))
+  }
+  return differences.length === 0 ? '' : `→ ${differences.join(' ')}`
 }
 
 export function speedWord(tier: Assignment['tier']): 'fast' | 'ultrafast' | null {

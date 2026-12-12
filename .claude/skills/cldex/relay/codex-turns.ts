@@ -1,5 +1,5 @@
-import type { CommentaryMessage, CommentaryTurn, Tier, TurnFailure, TurnOutcome, TurnPollResponse, TurnStartRequest, TurnStartResult, TurnState } from './api.ts'
-import { commentaryHistory, commentaryMessage } from './commentary.ts'
+import type { CommentaryMessage, CommentaryPage, Tier, TurnFailure, TurnOutcome, TurnPollResponse, TurnStartRequest, TurnStartResult, TurnState } from './api.ts'
+import { commentaryMessage, commentaryPage } from './commentary.ts'
 import { AppServer, AppServerExit, AppServerRpcError, rpcObject, rpcString, type AppServerCommand, type Log } from './app-server.ts'
 import { withDeadline, type Clock } from './clock.ts'
 import { isObject, messageOf, type JsonObject } from './json.ts'
@@ -219,10 +219,12 @@ export class CodexTurns {
       (app, error) => this.#exited(app, error))
   }
 
-  async history(threadId: string, signal: AbortSignal): Promise<CommentaryTurn[]> {
+  async history(threadId: string, cursor: string | null, signal: AbortSignal): Promise<CommentaryPage> {
     const server = this.#appServer()
     await server.ready
-    return commentaryHistory(await server.request('thread/read', { threadId, includeTurns: true }, { signal }))
+    return commentaryPage(await server.request('thread/turns/list', {
+      threadId, cursor, limit: 4, sortDirection: 'desc', itemsView: 'full',
+    }, { signal }))
   }
 
   async #open(turn: Turn, request: TurnStartRequest, schema: JsonObject | undefined): Promise<Opened> {

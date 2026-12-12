@@ -11,6 +11,8 @@ import { hasAnyCodex, headerValue, MODES, SPEEDS } from './settings'
 export const PICKER_COLUMNS = 50
 export const PICKER_ROWS = 20
 
+const RUNNER_COLUMN_WIDTH = 12
+
 const CARET_COLOR = '#d77758'
 const SAVED_COLOR = '#b5cd9e'
 const CHIP_FG = '#111111'
@@ -318,7 +320,7 @@ export function renderPicker(
     }
     const selected = hv === runner
     const chipText = ` ${runner} `
-    const trail = isLast ? '' : ' '.repeat(Math.max(0, 12 - chipText.length))
+    const trail = isLast ? '' : ' '.repeat(Math.max(0, RUNNER_COLUMN_WIDTH - chipText.length))
     if (selected) {
       runnerChildren.push(
         <Text color={CHIP_FG} backgroundColor={modeNotOn ? DIM_CHIP_BG : RUNNER_COLORS[runner]} weight="bold">
@@ -342,14 +344,15 @@ export function renderPicker(
     ]
     RUNNERS.forEach((runner, idx) => {
       const isLast = idx === RUNNERS.length - 1
-      const route = routePreview(kind, runner, draft.level, capabilities)
+      const route = routePreview(kind, runner, draft.level, capabilities, draft.runners)
       if (!route) {
-        children.push(<Text dimColor>{isLast ? '–' : '–'.padEnd(12)}</Text>)
+        children.push(<Text dimColor>{isLast ? '–' : '–'.padEnd(RUNNER_COLUMN_WIDTH)}</Text>)
         return
       }
       const [model, effort] = route
-      const text = `${model} ${effort}`
-      const pad = isLast ? '' : ' '.repeat(Math.max(0, 12 - text.length))
+      const effortText = effort === 'medium' ? 'med' : effort
+      const text = `${model} ${effortText}`
+      const pad = isLast ? '' : ' '.repeat(Math.max(0, RUNNER_COLUMN_WIDTH - text.length))
       if (draft.runners[kind] === runner) {
         if (modeNotOn) {
           children.push(<Text dimColor>{text + pad}</Text>)
@@ -359,7 +362,7 @@ export function renderPicker(
             <Text color={MODEL_COLORS.get(model)} backgroundColor={KIND_CHIP_BG} weight="bold">{model}</Text>,
             <Text backgroundColor={KIND_CHIP_BG}>{' '}</Text>,
             <Text color={EFFORT_COLORS[effort] ?? DEFAULT_EFFORT_COLOR} backgroundColor={KIND_CHIP_BG} weight="bold">
-              {effort}
+              {effortText}
             </Text>,
           )
           if (pad) children.push(<Text dimColor>{pad}</Text>)
@@ -381,7 +384,7 @@ export function renderPicker(
       {rowButton('runner', modeNotOn, runnerChildren)}
       {layout.showRule && (
         <Text color={RULE_COLOR} dimColor={modeNotOn || undefined} wrap="clip" maxLines={1}>
-          {'  ' + '─'.repeat(48)}
+          {'  ' + '─'.repeat(PICKER_COLUMNS - 2)}
         </Text>
       )}
       {kindRows}

@@ -1,11 +1,11 @@
 import type { EngineInterface, TurnStepThinkingChunk } from 'claude-code'
 import { API_VERSION, isTier, isTimestamp, TOKEN_ENV } from '../relay/api'
 import type {
-  CommentaryTurn, RelayReady, RelayRunner, SleepRequest, SlotAcquireRequest, SlotReleaseRequest, SteerRequest,
+  CommentaryPage, CommentaryTurn, RelayReady, RelayRunner, SleepRequest, SlotAcquireRequest, SlotReleaseRequest, SteerRequest,
   TurnPollResponse, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState, TurnStopResponse,
 } from '../relay/api'
 import type { RelayAddress } from '../types/index.d.ts'
-import { isObject } from './routing'
+import { isObject, RUNNER_NAMES } from './routing'
 
 const RELAY = { plugin: 'cldex', key: 'relay' } as const
 const HOLD_MS = 3000
@@ -189,16 +189,21 @@ export async function readTurn($: EngineInterface, relay: RelayAddress, id: stri
 }
 
 export async function readHistory(
-  $: EngineInterface, runner: RelayRunner, id: string, relay?: RelayAddress,
-): Promise<CommentaryTurn[]> {
-  const reply = await relayCall($, relay ?? await findRelay($), `/conversations/${runner}/${encodeURIComponent(id)}/commentary`)
-  if (!isObject(reply) || !Array.isArray(reply.turns) || !reply.turns.every(isCommentaryTurn)) {
+  $: EngineInterface, runner: RelayRunner, id: string, relay?: RelayAddress, cursor?: string,
+): Promise<CommentaryPage> {
+  const query = cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`
+  const path = `/conversations/${runner}/${encodeURIComponent(id)}/commentary${query}`
+  const reply = await relayCall($, relay ?? await findRelay($), path)
+  if (!isObject(reply) || !Array.isArray(reply.turns) || !reply.turns.every(isCommentaryTurn) ||
+      (reply.nextCursor !== undefined && typeof reply.nextCursor !== 'string')) {
     throw new Error('invalid commentary history from the relay')
   }
-  return reply.turns
+  return { turns: reply.turns, nextCursor: reply.nextCursor }
 }
 
-export async function steerTurn($: EngineInterface, relay: RelayAddress, id: string, text: string): Promise<SteerOutcome> {
+export async function steerTurn(
+  $: EngineInterface, relay: RelayAddress, runner: RelayRunner, id: string, text: string,
+): Promise<SteerOutcome> {
   const request: SteerRequest = { text }
   try {
     const reply = await relayCall($, relay, `/turns/${encodeURIComponent(id)}/steer`, request)
@@ -208,7 +213,7 @@ export async function steerTurn($: EngineInterface, relay: RelayAddress, id: str
     if (connectionRefused(error) || (error instanceof RelayHttpError && [400, 401, 404].includes(error.status))) {
       return { status: 'undelivered' }
     }
-    return { status: 'uncertain', reason: `Codex 스티어 결과를 확인하지 못했습니다. ${errorText(error)}` }
+    return { status: 'uncertain', reason: `${RUNNER_NAMES[runner]} 스티어 결과를 확인하지 못했습니다. ${errorText(error)}` }
   }
 }
 

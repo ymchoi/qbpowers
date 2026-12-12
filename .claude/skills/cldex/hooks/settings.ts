@@ -1,6 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 import type { HostCapabilities, Kind, Level, Mode, Runner, Runners, Selection, Speed } from '../types/index.d.ts'
-import { computerUseRunner, isObject, KIND_IDS, LEVELS, normalizeComputerUse, preset, RUNNERS } from './routing'
+import {
+  computerUseRunner, isObject, KIND_IDS, LEVELS, normalizeComputerUse, preset, presetRunner, RUNNERS, runnersEqual,
+} from './routing'
 
 export const MODES = ['on', 'none', 'off'] as const satisfies readonly Mode[]
 export const SPEEDS = ['normal', 'fast', 'ultrafast'] as const satisfies readonly Speed[]
@@ -56,10 +58,6 @@ export function isSelection(value: unknown): value is Selection {
   return isObject(value) && isMode(value.mode) && isLevel(value.level) && isSpeed(value.speed) && isRunners(value.runners)
 }
 
-function runnersEqual(a: Runners, b: Runners): boolean {
-  return KIND_IDS.every(kind => a[kind] === b[kind])
-}
-
 function defaultRunners(defaults: Pick<StoreDefaults, 'runner' | 'slot'>, capabilities: HostCapabilities): Runners {
   if (defaults.runner === 'saved' && defaults.slot) return normalizeComputerUse(defaults.slot, capabilities)
   return preset(defaults.runner === 'saved' ? DEFAULT_RUNNER : defaults.runner, capabilities)
@@ -86,11 +84,11 @@ export function fallbackSelection(capabilities: HostCapabilities): Selection {
 }
 
 export function headerValue(runners: Runners, slot: Runners | null, capabilities: HostCapabilities): HeaderValue {
-  const normalized = normalizeComputerUse(runners, capabilities)
-  for (const runner of RUNNERS) {
-    if (runnersEqual(normalized, preset(runner, capabilities))) return runner
+  const matched = presetRunner(runners, capabilities)
+  if (matched) return matched
+  if (slot && runnersEqual(normalizeComputerUse(runners, capabilities), normalizeComputerUse(slot, capabilities))) {
+    return 'saved'
   }
-  if (slot && runnersEqual(normalized, normalizeComputerUse(slot, capabilities))) return 'saved'
   return 'custom'
 }
 

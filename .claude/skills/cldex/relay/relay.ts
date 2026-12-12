@@ -93,17 +93,21 @@ function turnId(segment: string): string {
 }
 
 function turnRequest(value: JsonObject): TurnStartRequest {
-  const { runner, tier, computerUse, outputSchema } = value
+  const { runner, tier, computerUse, outputSchema, priorTokens } = value
   if (!isRelayRunner(runner)) throw new BadRequest('Invalid runner')
   if (!isTier(tier)) throw new BadRequest('Invalid tier')
   if (typeof computerUse !== 'boolean') throw new BadRequest('computerUse must be a boolean')
   if (runner === 'gemini' && (tier !== 'default' || computerUse)) throw new BadRequest('Invalid Gemini assignment')
+  if (priorTokens !== undefined && (typeof priorTokens !== 'number' || !Number.isSafeInteger(priorTokens) || priorTokens < 0)) {
+    throw new BadRequest('priorTokens must be a nonnegative safe integer')
+  }
   const cwd = string(value.cwd, 'cwd')
   if (!isAbsolute(cwd)) throw new BadRequest('cwd must be an absolute path')
   return {
     id: string(value.id, 'id'),
     runner,
     conversationId: value.conversationId === null ? null : string(value.conversationId, 'conversationId'),
+    priorTokens,
     input: string(value.input, 'input', true),
     model: string(value.model, 'model'),
     effort: string(value.effort, 'effort'),
@@ -164,7 +168,7 @@ export async function serveRelay(options: RelayOptions): Promise<{ port: number;
     if (method === 'GET' && history) {
       const [, runner, id] = history
       if (!isRelayRunner(runner)) throw new BadRequest('Invalid runner')
-      return json(response, 200, { turns: await turns.history(runner, turnId(id), client.signal) })
+      return json(response, 200, await turns.history(runner, turnId(id), url.searchParams.get('cursor'), client.signal))
     }
 
     const route = /^\/turns\/([^/]+)(?:\/(steer|stop))?$/.exec(path)

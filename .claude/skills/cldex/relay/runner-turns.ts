@@ -1,5 +1,5 @@
 import { AgyTurns, type AgyOptions } from './agy-turns.ts'
-import type { CommentaryTurn, RelayRunner, TurnPollResponse, TurnStartRequest, TurnStartResult, TurnStopResponse } from './api.ts'
+import type { CommentaryPage, RelayRunner, TurnPollResponse, TurnStartRequest, TurnStartResult, TurnStopResponse } from './api.ts'
 import type { AppServerCommand, Log } from './app-server.ts'
 import type { Clock } from './clock.ts'
 import { CodexTurns } from './codex-turns.ts'
@@ -27,12 +27,12 @@ export class Turns {
     return this.#runners.get(id) === 'gemini' ? this.#gemini.poll(id, holdMs, signal) : this.#codex.poll(id, holdMs, signal)
   }
 
-  async history(runner: RelayRunner, id: string, signal: AbortSignal): Promise<CommentaryTurn[]> {
-    return runner === 'gemini' ? this.#gemini.history(id) : this.#codex.history(id, signal)
+  async history(runner: RelayRunner, id: string, cursor: string | null, signal: AbortSignal): Promise<CommentaryPage> {
+    return runner === 'gemini' ? { turns: this.#gemini.history(id) } : this.#codex.history(id, cursor, signal)
   }
 
   steer(id: string, text: string): Promise<boolean | undefined> {
-    return this.#codex.steer(id, text)
+    return this.#runners.get(id) === 'gemini' ? this.#gemini.steer(id, text) : this.#codex.steer(id, text)
   }
 
   async stop(id: string): Promise<TurnStopResponse | undefined> {
