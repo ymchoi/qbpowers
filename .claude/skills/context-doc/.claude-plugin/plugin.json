@@ -1,0 +1,6 @@
+{
+  "name": "context-doc",
+  "version": "0.1.0",
+  "description": "Manages a session's subproject documents across context compactions and periodic clean-outs.",
+  "types": "./types/index.d.ts"
+}

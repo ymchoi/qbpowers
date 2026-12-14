@@ -23,7 +23,7 @@ AGENTS.md, CLAUDE.md   개인 프로젝트에서 쓰는 규칙. 참고용이다.
 
 `/cldex`로 설정을 고르면 Claude 메인 에이전트는 그 세션에서 일을 종류별로 나누어 워커에게 맡긴다. Claude는 사용자와 대화하며 일을 조율하고, 워커가 실제 작업을 한다.
 
-Claude 워커는 `opus`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `hydro`, `neon`, `carbon`이다.
+Claude 워커는 `opus`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`, `sol`이다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `hydro`, `neon`, `carbon`이다.
 
 ### 설정
 
@@ -70,13 +70,13 @@ cldex를 켜면 Claude는 워커에게 시킬 일의 종류를 고르고, cldex�
 
 | 일 | codex-lighter | codex-light (추천) | codex | codex-max |
 |---|---|---|---|---|
-| Hard | astra high | astra xhigh | astra max | astra max |
-| Deep Review | astra medium | astra high | astra xhigh | astra max |
-| Writing | astra medium | astra medium | astra high | astra xhigh |
-| General | astra medium | astra medium | astra high | astra xhigh |
-| Research | astra xhigh | astra xhigh | astra xhigh | astra xhigh |
-| Simple | astra medium | astra medium | astra medium | astra high |
-| Computer Use | astra medium | astra medium | astra medium | astra high |
+| Hard | sol max | astra high | astra xhigh | astra max |
+| Deep Review | sol xhigh | astra medium | astra high | astra xhigh |
+| Writing | sol high | astra medium | astra medium | astra high |
+| General | sol high | astra medium | astra medium | astra high |
+| Research | sol max | astra xhigh | astra xhigh | astra xhigh |
+| Simple | sol medium | astra medium | astra medium | astra medium |
+| Computer Use | sol medium | astra medium | astra medium | astra medium |
 
 #### Gemini 워커 중심
 
@@ -91,22 +91,21 @@ cldex를 켜면 Claude는 워커에게 시킬 일의 종류를 고르고, cldex�
 
 ## context-doc
 
-대화 내용이 압축돼도 작업을 이어 갈 수 있도록 Claude가 프로젝트 문서를 관리한다. 한 번 켜 두면 따로 시키지 않아도 Claude가 알아서 한다. 작업 중에 바뀐 규칙과 결정을 문서에 반영한다. 끝난 일은 진행 상황에서 지운다. 문서가 정해진 크기를 넘으면 줄이거나 나눈다.
-
-문서는 영어로 관리된다. 기존 한국어 문서를 정리할 때도 영어로 옮기고, 영어로 쓰면 뜻이 틀리거나 모호해지는 곳만 한국어로 남긴다.
+대화 내용이 압축돼도 작업을 이어 갈 수 있도록 Claude가 프로젝트의 `AGENTS.md`와 `docs/`를 관리한다.
 
 ```
 /context-doc <project path>
-/context-doc <project path> review
 /context-doc
-/context-doc review
+/context-doc-compact
+/context-doc-lighten
+/context-doc-ultralighten
 ```
 
-프로젝트 경로를 주면 세션이 끝날 때까지 그 프로젝트의 문서를 관리한다. 문서가 없으면 새로 만든다. 프로젝트의 `AGENTS.md`에 이 스킬의 문서 규칙이 없으면 기존 문서 구성을 정리한다. 이미 규칙이 있으면 문서를 읽고 검사한다.
+경로를 주면 그 폴더를 관리할 프로젝트로 정한다. 저장소 루트는 지정할 수 없다. 처음에는 문서를 규칙에 맞게 정리한다. 그 뒤로는 컨텍스트가 85% 차면 문서를 최신화하고 압축한 뒤, 문서를 다시 읽고 작업을 이어 간다.
 
-`review`를 붙이면 문서 전체를 검토한다. 중복된 내용과 틀린 설명을 고친다. 근거만으로 정할 수 없는 내용 중 사용자가 정하기 전까지 잘못 따를 수 있는 것만 사용자에게 알린다.
+경로 없이 입력하면 설정 창이 열린다.
 
-경로를 생략하면 이 세션에서 앞서 지정한 프로젝트를 쓴다. 앞서 지정한 프로젝트가 없거나 여러 개면 어느 프로젝트인지 묻는다. 세션 중에는 이 스킬을 끌 수 없다.
+문서는 영어로 관리된다. 영어로 쓰면 뜻이 틀리거나 모호해지는 곳만 한국어로 남긴다.
 
 ## backbrief
 
@@ -158,10 +157,11 @@ Claude는 질문마다 추천 답과 짧은 이유를 제시한다. 추천할 �
 본인이 쓰는 에이전트에게 이 저장소를 알려주고, 본인의 환경에 맞게 설치해달라고 부탁하자. 요새는 다 이렇게 한다.
 
 - cldex는 프로젝트의 `.claude/skills/cldex/`나 `~/.claude/skills/cldex/`에 폴더째 둔다. Claude Code는 그 위치의 cldex를 스스로 불러온다.
-- cldex를 쓰려면 Claude Code가 쓰는 PATH에 Node 26이 있어야 한다.
+- context-doc은 프로젝트의 `.claude/skills/context-doc/`에만 둔다.
+- context-doc을 쓰려면 Claude Code가 `CLAUDE.md`와 함께 `AGENTS.md`도 읽도록 설정한다.
+- cldex와 context-doc을 쓰려면 Claude Code가 쓰는 PATH에 Node 26이 있어야 한다.
 - Codex 워커를 쓰려면 같은 PATH에 로그인한 codex CLI가 있어야 하고, `~/.codex/config.toml`에 `sandbox_mode = "workspace-write"`를 넣는다. Windows에서는 `codex.cmd`가 아닌 `codex.exe`여야 한다.
 - Gemini 워커를 쓰려면 같은 PATH에 로그인한 Antigravity CLI(`agy`)가 있어야 한다.
-- context-doc을 쓰려면 프로젝트의 Python 환경에 `tiktoken`을 설치한다.
 - cldex의 리뷰 워커는 프로젝트 `AGENTS.md`의 `## Comments` 절과 `## Code Changes` 절을 기준으로 검토한다. 이 두 절이 없으면 이 저장소의 [AGENTS.md](AGENTS.md)에서 복사해 넣는다.
 
 ## 라이선스

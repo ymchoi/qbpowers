@@ -74,20 +74,20 @@ type CodexColumn = 'codex' | 'codex-light' | 'codex-lighter' | 'codex-max'
 type ClaudeColumn = 'claude' | 'claude-light' | 'claude-lighter' | 'claude-max'
 type GeminiColumn = 'gemini' | 'gemini-light' | 'gemini-lighter' | 'gemini-max'
 type RouteKind = Exclude<Kind, 'light-review' | 'slop-review'>
-const CODEX_MODELS = { astra: 'gpt-6.3-astra' } as const
+const CODEX_MODELS = { astra: 'gpt-6.3-astra', sol: 'gpt-6.2-sol' } as const
 const GEMINI_MODELS = { hydro: 'gemini-4-hydrogen', neon: 'gemini-4-neon', carbon: 'gemini-4-carbon' } as const
 type CodexRoute = [keyof typeof CODEX_MODELS, Effort]
 type ClaudeRoute = ['opus' | 'fable', Effort]
 type GeminiRoute = [keyof typeof GEMINI_MODELS, GeminiEffort]
 const PRESET_COMPUTER_USE_ROUTE: CodexRoute = ['astra', 'medium']
 const CODEX_ROUTES: Record<RouteKind, Record<CodexColumn, CodexRoute>> = {
-  hard:           { 'codex-lighter': ['astra', 'high'],   'codex-light': ['astra', 'xhigh'],  codex: ['astra', 'max'],    'codex-max': ['astra', 'max'] },
-  'deep-review':  { 'codex-lighter': ['astra', 'medium'], 'codex-light': ['astra', 'high'],   codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'max'] },
-  writing:        { 'codex-lighter': ['astra', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'high'],   'codex-max': ['astra', 'xhigh'] },
-  general:        { 'codex-lighter': ['astra', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'high'],   'codex-max': ['astra', 'xhigh'] },
-  research:       { 'codex-lighter': ['astra', 'xhigh'],  'codex-light': ['astra', 'xhigh'],  codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'xhigh'] },
-  simple:         { 'codex-lighter': ['astra', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'high'] },
-  'computer-use': { 'codex-lighter': ['astra', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'high'] },
+  hard:           { 'codex-lighter': ['sol', 'max'],    'codex-light': ['astra', 'high'],   codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'max'] },
+  'deep-review':  { 'codex-lighter': ['sol', 'xhigh'],  'codex-light': ['astra', 'medium'], codex: ['astra', 'high'],   'codex-max': ['astra', 'xhigh'] },
+  writing:        { 'codex-lighter': ['sol', 'high'],   'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'high'] },
+  general:        { 'codex-lighter': ['sol', 'high'],   'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'high'] },
+  research:       { 'codex-lighter': ['sol', 'max'],    'codex-light': ['astra', 'xhigh'],  codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'xhigh'] },
+  simple:         { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'medium'] },
+  'computer-use': { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'medium'] },
 }
 const CLAUDE_ROUTES: Record<RouteKind, Record<ClaudeColumn, ClaudeRoute>> = {
   hard:           { 'claude-lighter': ['opus', 'high'],   'claude-light': ['opus', 'xhigh'], claude: ['opus', 'max'],   'claude-max': ['fable', 'max'] },
