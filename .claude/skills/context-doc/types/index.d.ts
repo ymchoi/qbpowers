@@ -12,6 +12,7 @@ export type CycleJob = { kind: 'cycle'; id: string } & (
   | { phase: 'submitted' }
   | { phase: 'running'; turnId: string }
   | { phase: 'compacting' }
+  | { phase: 'waiting' }
 )
 
 export type LightenJob = { kind: 'lighten'; mode: LightenMode; id: string } & (

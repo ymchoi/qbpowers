@@ -71,6 +71,12 @@ function line(text: string): CommandRunResult {
   return { text, isTextDisplayOnly: true }
 }
 
+async function appendNotice($: EngineInterface, text: string): Promise<void> {
+  await $.session.append({
+    message: { type: 'system', name: 'context-doc.action', content: [{ type: 'text', text }] },
+  })
+}
+
 function refuse($: EngineInterface, text: string): CommandRunResult {
   log($, text)
   return line(text)
@@ -330,18 +336,23 @@ async function runCheck($: EngineInterface, subproject: Subproject, jobId: strin
 }
 
 async function finishCycle(
-  $: EngineInterface, subproject: Subproject, job: Extract<Job, { kind: 'cycle'; phase: 'running' }>, reason: TurnCompleteReason,
+  $: EngineInterface, subproject: Subproject, job: Extract<Job, { kind: 'cycle'; phase: 'running' | 'waiting' }>,
+  reason: TurnCompleteReason,
 ): Promise<void> {
   if (reason !== 'answer') {
-    log($, `cycle ${job.id}: ended without compaction (reason=${reason})`)
-    await endJob($, job.id)
+    if (!await endJob($, job.id)) return
+    if (job.phase === 'waiting') {
+      log($, `cycle ${job.id}: deferred compaction cancelled (reason=${reason})`)
+      await appendNotice($, '미뤄 둔 압축을 취소했습니다.')
+    } else {
+      log($, `cycle ${job.id}: ended without compaction (reason=${reason})`)
+    }
     return
   }
   const sessionId = await $.session.id()
-  if (!await transitionJob($, job.id, 'running', { kind: 'cycle', id: job.id, phase: 'compacting' })) return
-  log($, `cycle ${job.id}: compacting`)
+  if (!await transitionJob($, job.id, job.phase, { kind: 'cycle', id: job.id, phase: 'compacting' })) return
+  log($, `cycle ${job.id}: ${job.phase === 'waiting' ? 'retrying deferred compaction' : 'compacting'}`)
   let compacted = false
-  let ended = false
   try {
     const result = await $.session.compact({})
     if (result.skip !== undefined) {
@@ -352,13 +363,17 @@ async function finishCycle(
     }
   } catch (error) {
     log($, `cycle ${job.id}: compaction refused (${String(error)})`)
-    if (!isOrdinaryCompactionRefusal(error)) {
-      $.ui.toast('context-doc: 압축이 거부되었습니다. 다음 턴이 끝날 때 다시 판단합니다.')
+    if (isOrdinaryCompactionRefusal(error)) {
+      if (!await transitionJob($, job.id, 'compacting', { kind: 'cycle', id: job.id, phase: 'waiting' })) return
+      log($, `cycle ${job.id}: waiting for the next main turn to end`)
+      if (job.phase === 'running') {
+        await appendNotice($, '다른 턴이 시작되어 압축을 미뤘습니다. 다음 턴이 끝나면 압축합니다.')
+      }
+      return
     }
-  } finally {
-    ended = await endJob($, job.id)
+    $.ui.toast('context-doc: 압축이 거부되었습니다. 다음 턴이 끝날 때 다시 판단합니다.')
   }
-  if (compacted && ended) await afterCompaction($, subproject, sessionId, 'cycle')
+  if (await endJob($, job.id) && compacted) await afterCompaction($, subproject, sessionId, 'cycle')
 }
 
 async function finishLighten(
@@ -431,9 +446,7 @@ async function confirmPane($: EngineInterface, state: PaneState, menu: Pane, { k
   } else {
     text = (await runAction($, kind)).text
   }
-  if (text) await $.session.append({
-    message: { type: 'system', name: 'context-doc.action', content: [{ type: 'text', text }] },
-  })
+  if (text) await appendNotice($, text)
 }
 
 function handlePaneKey($: EngineInterface, state: PaneState, event: PaneKey): UiKeyResult | undefined {
@@ -637,7 +650,7 @@ export const register: Register = on => {
     if (!current) return done
     const { value: job } = await $.state.get(JOB)
     if (job) {
-      if (job.kind === 'cycle' && job.phase === 'running' && job.turnId === e.turnId) {
+      if (job.kind === 'cycle' && (job.phase === 'waiting' || (job.phase === 'running' && job.turnId === e.turnId))) {
         await finishCycle($, current, job, e.reason)
       } else if (job.kind === 'lighten' && (job.phase === 'running' || job.phase === 'fix-running') && job.turnId === e.turnId) {
         await finishLighten($, current, job, e.reason)
