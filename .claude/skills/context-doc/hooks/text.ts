@@ -26,14 +26,18 @@ export function markerOf(text: string): string | undefined {
   return /\[context-doc ([0-9a-f]{8})\]/.exec(text)?.[1]
 }
 
-function normalizePath(path: string): string {
+const DRIVE_PATH = /^[a-z]:[/\\]/i
+
+export function normalizePath(path: string): string {
+  const drive = DRIVE_PATH.test(path) ? path.slice(0, 2) : ''
+  const tail = drive === '' ? path : path.slice(2).replaceAll('\\', '/')
   const parts: string[] = []
-  for (const part of path.split('/')) {
+  for (const part of tail.split('/')) {
     if (part === '' || part === '.') continue
     if (part === '..') parts.pop()
     else parts.push(part)
   }
-  return '/' + parts.join('/')
+  return `${drive}/${parts.join('/')}`
 }
 
 export function repositoryRoot(pluginRoot: string): string {
@@ -41,16 +45,21 @@ export function repositoryRoot(pluginRoot: string): string {
 }
 
 export function subprojectFrom(root: string, path: string): Subproject | 'root' | null {
-  const dir = normalizePath(path.startsWith('/') ? path : `${root}/${path}`)
-  if (dir === root) return 'root'
   const prefix = root + '/'
-  if (!dir.startsWith(prefix)) return null
-  return { dir, label: dir.slice(prefix.length) }
+  const windows = DRIVE_PATH.test(prefix)
+  const absolute = path.startsWith('/') || (windows && (path.startsWith('\\') || DRIVE_PATH.test(path)))
+  const dir = normalizePath(absolute ? path : prefix + path)
+  const matches = (left: string, right: string) =>
+    windows ? left.toLowerCase() === right.toLowerCase() : left === right
+  if (matches(dir, root)) return 'root'
+  if (!matches(dir.slice(0, prefix.length), prefix)) return null
+  const label = dir.slice(prefix.length)
+  return { dir: prefix + label, label }
 }
 
 export function relativePath(fromDir: string, toPath: string): string {
-  const from = normalizePath(fromDir).split('/').filter(Boolean)
-  const to = normalizePath(toPath).split('/').filter(Boolean)
+  const from = fromDir.split('/').filter(Boolean)
+  const to = toPath.split('/').filter(Boolean)
   let shared = 0
   while (shared < from.length && shared < to.length && from[shared] === to[shared]) shared += 1
   return [...Array<string>(from.length - shared).fill('..'), ...to.slice(shared)].join('/')

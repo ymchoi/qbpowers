@@ -4,7 +4,7 @@ import type { Interval, Job, LightenJob, Subproject } from '../types'
 import { decideCycle, isLightenDue, isOrdinaryCompactionRefusal } from './decide'
 import {
   AUTO_START_HINT, contextFigures, docsValue, fill, hasImportLine, importLineFor, lightenCountLine, markerOf,
-  newMarker, repositoryRoot, splitProjectPath, subprojectFrom,
+  newMarker, normalizePath, repositoryRoot, splitProjectPath, subprojectFrom,
 } from './text'
 
 const subprojectAtom = atom({ plugin: 'context-doc', key: 'subproject' } as const, null)
@@ -89,8 +89,9 @@ async function isCurrentSubproject($: EngineInterface, subproject: Subproject, s
 async function loadRequest(
   $: EngineInterface, name: RequestName, subproject: Subproject, marker: string, problems?: string,
 ): Promise<string> {
-  const rules = `${$.plugin.root}/rules.md`
-  const template = await $.fs.read(`${$.plugin.root}/requests/${name}.md`)
+  const pluginRoot = normalizePath($.plugin.root)
+  const rules = `${pluginRoot}/rules.md`
+  const template = await $.fs.read(`${pluginRoot}/requests/${name}.md`)
   const body = fill(template, { subproject: subproject.dir, rules, 'import line': importLineFor(subproject.dir, rules), problems })
   return `[context-doc ${marker}] ${body}`
 }
@@ -142,7 +143,8 @@ async function submitSetup($: EngineInterface, subproject: Subproject, sessionId
 }
 
 async function setSubproject($: EngineInterface, path: string): Promise<CommandRunResult> {
-  const root = repositoryRoot($.plugin.root)
+  const pluginRoot = normalizePath($.plugin.root)
+  const root = repositoryRoot(pluginRoot)
   const written = subprojectFrom(root, path)
   if (written === null) return refuse($, `저장소 밖의 경로입니다: ${path}`)
   if (written === 'root') return refuse($, '저장소 루트는 지정할 수 없습니다.')
@@ -161,7 +163,7 @@ async function setSubproject($: EngineInterface, path: string): Promise<CommandR
   }
 
   const agents = await $.fs.read(`${subproject.dir}/AGENTS.md`).catch(whenMissing)
-  const ready = agents !== undefined && hasImportLine(agents, importLineFor(subproject.dir, `${$.plugin.root}/rules.md`))
+  const ready = agents !== undefined && hasImportLine(agents, importLineFor(subproject.dir, `${pluginRoot}/rules.md`))
   log($, `subproject set label=${subproject.label} hasImportLine=${ready}`)
   if (!ready) {
     const sessionId = await $.session.id()
@@ -305,7 +307,8 @@ type CheckResult = { ok: true; problems?: string } | { ok: false }
 
 async function runCheck($: EngineInterface, subproject: Subproject, jobId: string): Promise<CheckResult> {
   try {
-    const result = await $.process.run(['node', `${$.plugin.root}/scripts/check_docs.ts`, subproject.dir], { timeoutMs: CHECK_TIMEOUT_MS })
+    const script = `${normalizePath($.plugin.root)}/scripts/check_docs.ts`
+    const result = await $.process.run(['node', script, subproject.dir], { timeoutMs: CHECK_TIMEOUT_MS })
     if (result.exitCode === 0) {
       log($, `lighten ${jobId}: check ok`)
       return { ok: true }
