@@ -1,1 +1,1 @@
-Read {subproject}/AGENTS.md and whatever else the work needs, then go on with the work.
+Before anything else, you MUST read {subproject}/AGENTS.md and the document rules ({rules}) in full, every line of both. This is mandatory even where the compaction summary seems to cover them: it keeps only part of them, and all of them bind your work. Then read whatever else the work needs, say in one line what you read, and go on with the work.
