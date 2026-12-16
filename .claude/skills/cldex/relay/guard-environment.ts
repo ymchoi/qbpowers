@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { isObject } from './json.ts'
@@ -28,6 +28,6 @@ if (import.meta.main) {
   if (exports) {
     const file = process.env.CLAUDE_ENV_FILE
     if (!file) throw new Error('Missing CLAUDE_ENV_FILE')
-    appendFileSync(file, exports)
+    if (!existsSync(file) || !readFileSync(file, 'utf8').includes(exports)) appendFileSync(file, exports)
   }
 }

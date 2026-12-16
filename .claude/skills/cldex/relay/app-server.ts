@@ -11,7 +11,7 @@ export type Log = (line: string) => void
 
 export const codexCommand: AppServerCommand = {
   file: 'codex',
-  args: ['app-server', '--disable', 'multi_agent', '--disable', 'multi_agent_v2'],
+  args: ['app-server', '--disable', 'multi_agent', '--disable', 'multi_agent_v2', '--disable', 'goals', '-c', 'agents.enabled=false'],
 }
 
 const CLOSE_GRACE_MS = 4_000

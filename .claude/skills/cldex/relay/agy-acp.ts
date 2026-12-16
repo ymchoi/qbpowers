@@ -5,7 +5,7 @@ import { isAgyId } from './agy-archive.ts'
 import type { TurnStartRequest } from './api.ts'
 import { isObject, type JsonObject } from './json.ts'
 
-const minimumVersion = [1, 5, 28]
+const minimumVersion = [1, 5, 31]
 export const MINIMUM_AGY_VERSION = minimumVersion.join('.')
 export const MALFORMED_AGY_EVENT = 'agy stream: malformed event'
 
@@ -35,7 +35,7 @@ export class AcpExit extends Error {}
 class AcpRpcError extends Error {}
 type Reply = JsonObject | Error
 type PromptReply = { stopReason: string } | Error
-type Prompt = { done: Promise<void>; utterances: Utterance[]; reply?: PromptReply }
+type Prompt = { done: Promise<void>; utterances: Utterance[]; tokens: number; reply?: PromptReply }
 type Handoff = { next: Prompt; decision: PromiseWithResolvers<boolean> }
 type Utterance = { index: number; text: string }
 type Step = { owner: Prompt; index: number; id: string; chunks: string[] }
@@ -145,15 +145,14 @@ export class AcpSession {
 
   #sendPrompt(text: string): Prompt {
     const { promise: done, resolve } = Promise.withResolvers<void>()
-    const prompt: Prompt = { done, utterances: [] }
+    const prompt: Prompt = { done, utterances: [], tokens: 0 }
     this.#send('session/prompt', { sessionId: this.#sessionId, prompt: promptBlocks(text) }, response => {
       let reply: PromptReply
       if (response instanceof Error) {
         reply = response
       } else if (typeof response.stopReason === 'string') {
         reply = { stopReason: response.stopReason }
-        const tokens = usageTokens(response.usage)
-        if (tokens !== undefined) this.#on.usage(tokens)
+        this.#recordUsage(prompt, response.usage)
       } else {
         reply = new Error('ACP prompt returned no stop reason')
       }
@@ -249,7 +248,14 @@ export class AcpSession {
     this.#write({ id, result: { outcome } })
   }
 
-  #update(owner: Prompt, { sessionUpdate, messageId, toolCallId, content }: JsonObject): void {
+  #recordUsage(prompt: Prompt, value: unknown): void {
+    const tokens = usageTokens(value)
+    if (tokens === undefined || tokens <= prompt.tokens) return
+    this.#on.usage(tokens - prompt.tokens)
+    prompt.tokens = tokens
+  }
+
+  #update(owner: Prompt, { sessionUpdate, messageId, toolCallId, content, _meta }: JsonObject): void {
     const id = typeof messageId === 'string' ? messageId : ''
     const tool = sessionUpdate === 'tool_call' && typeof toolCallId === 'string'
     const text = isObject(content) && content.type === 'text' && typeof content.text === 'string' ? content.text : undefined
@@ -262,7 +268,9 @@ export class AcpSession {
     }
     this.#sawUpdate = true
     if (stepNumber !== undefined) this.#maxStep = Math.max(this.#maxStep, stepNumber)
-    if (tool) {
+    if (sessionUpdate === 'usage_update' && isObject(_meta) && isObject(_meta.antigravity)) {
+      this.#recordUsage(owner, _meta.antigravity.turnUsage)
+    } else if (tool) {
       this.#flush()
       this.#lastTool = ++this.#seq
     } else if (sessionUpdate === 'agent_thought_chunk') {
