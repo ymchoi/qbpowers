@@ -27,12 +27,13 @@ export type PickerState = {
 }
 export type ClaudeModel = 'fable' | 'opus' | 'sonnet' | 'haiku'
 export type CodexModel = 'gpt-6.3-astra' | 'gpt-6.2-sol' | 'gpt-6.1-terra'
+export type CodexTier = 'default' | 'priority' | 'ultrafast'
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type GeminiEffort = Exclude<Effort, 'max'>
-export type GeminiModel = `gemini-4-${'hydrogen' | 'neon' | 'carbon'}-${GeminiEffort}`
+export type GeminiModel = `gemini-4-${'hydrogen' | 'neon' | 'carbon'}-${GeminiEffort}` | `gemini-helium-${GeminiEffort}`
 export type Assignment =
   | { runner: 'claude'; model: ClaudeModel; effort: Effort; tier: 'default' }
-  | { runner: 'codex'; model: CodexModel; effort: Effort; tier: 'default' | 'priority' | 'ultrafast' }
+  | { runner: 'codex'; model: CodexModel; effort: Effort; tier: CodexTier; chosenTier?: CodexTier }
   | { runner: 'gemini'; model: GeminiModel; effort: GeminiEffort; tier: 'default' }
 
 export type WorkerDetails = {
@@ -77,6 +78,8 @@ declare module 'claude-code' {
       lease: { readonly byId: TurnLease | null }
       wakeText: { readonly byId: { turnId: string; text: string; prompts: PromptText[] } | null }
       pendingPrompts: { readonly byId: PromptText[] }
+      lastTurnAborted: { readonly byId: boolean }
+      stoppedOnLeave: number | null
     }
   }
 }

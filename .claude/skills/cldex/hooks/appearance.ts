@@ -1,10 +1,10 @@
 import type { AgentInfo, Color, EngineInterface } from 'claude-code'
-import type { Assignment, ClaudeModel, Effort, Kind, WorkerRun } from '../types/index.d.ts'
+import type { Assignment, ClaudeModel, CodexTier, Effort, Kind, Speed, WorkerRun } from '../types/index.d.ts'
 
 export const MODEL_COLORS = new Map<string, Color>([
   ['astra', '#af87ff'], ['sol', '#5fafff'], ['terra', '#5fc86e'],
   ['fable', '#ff87af'], ['opus', '#d77758'], ['sonnet', 'claude'], ['haiku', '#f0b270'],
-  ['hydro', '#5fd7d7'], ['neon', '#af87ff'], ['carbon', '#c8d2dc'],
+  ['helium', '#5fd7d7'], ['hydro', '#5fd7d7'], ['neon', '#af87ff'], ['carbon', '#c8d2dc'],
 ])
 
 export const RUNNER_COLORS: Record<Assignment['runner'], Color> = {
@@ -26,6 +26,7 @@ export const TOKEN_COLUMNS = 5
 const SAMPLE_MS = 5000
 
 export function displayModel(model: Assignment['model']): string {
+  if (model.startsWith('gemini-helium-')) return 'helium'
   if (model.startsWith('gemini-4-hydrogen-')) return 'hydro'
   if (model.startsWith('gemini-4-neon-')) return 'neon'
   if (model.startsWith('gemini-4-carbon-')) return 'carbon'
@@ -57,8 +58,16 @@ export async function claudeRequestDifferences(
   return differences.length === 0 ? '' : `→ ${differences.join(' ')}`
 }
 
+const SPEED_WORDS = { default: 'normal', priority: 'fast', ultrafast: 'ultrafast' } as const satisfies Record<CodexTier, Speed>
+
 export function speedWord(tier: Assignment['tier']): 'fast' | 'ultrafast' | null {
-  return tier === 'priority' ? 'fast' : tier === 'ultrafast' ? 'ultrafast' : null
+  return tier === 'default' ? null : SPEED_WORDS[tier]
+}
+
+export function speedText(assignment: Assignment): string {
+  const used = speedWord(assignment.tier)
+  if (assignment.runner !== 'codex' || assignment.chosenTier === undefined) return used ?? ''
+  return `${SPEED_WORDS[assignment.chosenTier]}→${SPEED_WORDS[assignment.tier]}`
 }
 
 export function workerElapsed(run: WorkerRun, now: number): string {

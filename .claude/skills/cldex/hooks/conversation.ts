@@ -5,10 +5,10 @@ import { RELAY_PREFIXES } from './routing'
 const COORDINATOR_MESSAGE = /^The coordinator sent a message while you were working:\r?\n([\s\S]*?)\r?\n\r?\nAddress this before completing your current task\.$/
 const COMPOSER_MESSAGE = /^The user sent a new message while you were working:\r?\n([\s\S]*?)\r?\n\r?\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn\. Address the message above as you continue this turn\.$/
 const SYSTEM_REMINDER = /^\s*<system-reminder>/
-const INTERRUPT_NOTICE = /^\s*\[Request interrupted by user(?: for tool use)?\]$/
+const INTERRUPT_NOTICE = /^\s*\[(?:Request interrupted by user(?: for tool use)?|This turn ended before it finished\.)\]$/
 
 type WorkerText = PromptText & { wrapped: boolean }
-type ApiMessages = Extract<SessionMessagesApiResult, readonly unknown[]>
+export type ApiMessages = Extract<SessionMessagesApiResult, readonly unknown[]>
 type ApiBlock = ApiMessages[number]['content'][number]
 
 function workerText(text: string): WorkerText {
@@ -57,10 +57,13 @@ function coordinatorCopies(messages: ApiMessages, prompts: readonly PromptText[]
   return new Set(projected.flatMap(({ block }, index) => prompts[index]?.source === 'coordinator' ? [block] : []))
 }
 
+function isInterruptNotice(block: ApiBlock): boolean {
+  return block.type === 'text' && typeof block.text === 'string' && INTERRUPT_NOTICE.test(block.text.trimEnd())
+}
+
 function afterInterrupt(messages: ApiMessages, prompts: readonly PromptText[]): ApiMessages {
   const blocks = userBlocks(messages)
-  const cut = blocks.findLastIndex(block =>
-    block.type === 'text' && typeof block.text === 'string' && INTERRUPT_NOTICE.test(block.text.trimEnd()))
+  const cut = blocks.findLastIndex(isInterruptNotice)
   if (cut < 0) return messages
   const current = blocks.slice(cut + 1)
   const projected = plainCopies(current)
@@ -76,10 +79,14 @@ function afterInterrupt(messages: ApiMessages, prompts: readonly PromptText[]): 
   return [{ role: 'user', content: current.filter(block => !copies.has(block)) }]
 }
 
+export function hasInterruptNotice(messages: ApiMessages): boolean {
+  const lastAnswer = messages.findLastIndex(message => message.role === 'assistant')
+  return userBlocks(messages.slice(lastAnswer + 1)).some(isInterruptNotice)
+}
+
 export function relayInput(
-  messages: SessionMessagesApiResult, conversationId: string | null, wakeText = '', prompts: readonly PromptText[] = [],
+  messages: ApiMessages, conversationId: string | null, wakeText = '', prompts: readonly PromptText[] = [],
 ): string {
-  if (!Array.isArray(messages)) throw new Error(messages.deny)
   const lastAnswer = messages.findLastIndex(message => message.role === 'assistant')
   const recent = messages.slice(lastAnswer + 1)
   const continuing = conversationId === null ? recent : afterInterrupt(recent, prompts)
@@ -117,5 +124,6 @@ export function relayInput(
   if (wake.text.trim() && !task.slice(currentTurn).some(entry => entry.source === wake.source && entry.text === wake.text)) {
     task.splice(conversationId === null && lastAnswer < 0 ? task.length : currentTurn, 0, wake)
   }
-  return task.map(entry => entry.text).join('\n\n')
+  const unsent = conversationId === null ? task : task.filter(entry => entry.source !== 'task')
+  return unsent.map(entry => entry.text).join('\n\n')
 }

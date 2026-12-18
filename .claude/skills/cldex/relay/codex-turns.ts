@@ -238,13 +238,14 @@ export class CodexTurns {
     await server.ready
     if (turn.stopping) throw new Error('Turn stopped before thread setup')
 
-    const tier = await this.#supportedTier(server, request.model, request.tier)
+    const offered = await this.#offeredTier(server, request.model, request.tier)
     if (turn.stopping) throw new Error('Turn stopped before thread setup')
+    let tier = offered ?? request.tier
     let threadId = request.conversationId
     if (threadId === null || !server.loadedThreads.has(threadId)) {
       const config = await server.threadConfig(request.cwd, request.computerUse)
       if (turn.stopping) throw new Error('Turn stopped before thread setup')
-      const settings = { cwd: request.cwd, approvalPolicy: 'never', serviceTier: tier, config }
+      const settings = { cwd: request.cwd, model: request.model, approvalPolicy: 'never', serviceTier: tier, config }
       const method = threadId === null ? 'thread/start' : 'thread/resume'
       if (threadId !== null) await this.#unarchiveIfArchived(server, threadId)
       const response = await server.request(method, threadId === null
@@ -252,6 +253,7 @@ export class CodexTurns {
         : { ...settings, threadId, excludeTurns: true })
       const loadedId = rpcString(rpcObject(response.thread, `${method} thread`).id, `${method} thread id`)
       if (threadId !== null && threadId !== loadedId) throw new Error('app-server resumed a different thread')
+      if (offered === null && response.serviceTier !== tier) tier = 'default'
       threadId = loadedId
       server.loadedThreads.add(threadId)
       turn.threadId = threadId
@@ -272,17 +274,19 @@ export class CodexTurns {
     }
   }
 
-  async #supportedTier(server: AppServer, model: string, requested: Tier): Promise<Tier> {
-    if (requested === 'default') return 'default'
+  async #offeredTier(server: AppServer, model: string, chosen: Tier): Promise<Tier | null> {
+    if (chosen === 'default') return 'default'
     try {
       const tiers = await withDeadline(this.#clock, 5_000, signal => server.modelTiers(model, signal))
-      if (!tiers) this.#log(`model/list did not include ${model}, using default`)
-      else if (requested === 'ultrafast' && tiers.includes('ultrafast')) return 'ultrafast'
-      else if (tiers.includes('priority')) return 'priority'
+      if (tiers) {
+        if (chosen === 'ultrafast' && tiers.includes('ultrafast')) return 'ultrafast'
+        return tiers.includes('priority') ? 'priority' : 'default'
+      }
+      this.#log(`model/list did not include ${model}, sending ${chosen}`)
     } catch (error) {
-      this.#log(`Cannot read model/list for ${model}, using default: ${messageOf(error)}`)
+      this.#log(`Cannot read model/list for ${model}, sending ${chosen}: ${messageOf(error)}`)
     }
-    return 'default'
+    return null
   }
 
   async #sendTurn(

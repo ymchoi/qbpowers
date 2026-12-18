@@ -23,7 +23,7 @@ AGENTS.md, CLAUDE.md   개인 프로젝트에서 쓰는 규칙. 참고용이다.
 
 `/cldex`로 설정을 고르면 Claude 메인 에이전트는 그 세션에서 일을 종류별로 나누어 워커에게 맡긴다. Claude는 사용자와 대화하며 일을 조율하고, 워커가 실제 작업을 한다.
 
-Claude 워커는 `opus`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`, `sol`이다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `hydro`, `neon`, `carbon`이다.
+Claude 워커는 `opus`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`, `sol`이다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `helium`, `neon`, `carbon`이다.
 
 ### 설정
 
@@ -83,11 +83,11 @@ cldex를 켜면 Claude는 워커에게 시킬 일의 종류를 고르고, cldex�
 | 일 | gemini-lighter | gemini-light | gemini | gemini-max |
 |---|---|---|---|---|
 | Hard | neon high | neon xhigh | carbon high | carbon high |
-| Deep Review | hydro xhigh | neon high | neon xhigh | carbon high |
-| Writing | hydro high | hydro xhigh | neon high | neon xhigh |
-| General | hydro high | hydro xhigh | neon high | neon xhigh |
+| Deep Review | helium xhigh | neon high | neon xhigh | carbon high |
+| Writing | helium high | helium xhigh | neon high | neon xhigh |
+| General | helium high | helium xhigh | neon high | neon xhigh |
 | Research | neon xhigh | neon xhigh | neon xhigh | neon xhigh |
-| Simple | hydro high | hydro xhigh | neon high | neon xhigh |
+| Simple | helium high | helium xhigh | neon high | neon xhigh |
 
 ## context-doc
 

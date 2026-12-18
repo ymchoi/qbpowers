@@ -4,7 +4,7 @@ import type {
   CommentaryPage, CommentaryTurn, RelayReady, RelayRunner, SleepRequest, SlotAcquireRequest, SlotReleaseRequest, SteerRequest,
   TurnPollResponse, TurnStartError, TurnStartRequest, TurnStartResponse, TurnState, TurnStopResponse,
 } from '../relay/api'
-import type { RelayAddress } from '../types/index.d.ts'
+import type { RelayAddress, TurnLease } from '../types/index.d.ts'
 import { isObject, RUNNER_NAMES } from './routing'
 
 const RELAY = { plugin: 'cldex', key: 'relay' } as const
@@ -14,8 +14,10 @@ const TURN_START_TIMEOUT_MS = 30_000
 const TURN_STOP_TIMEOUT_MS = TURN_START_TIMEOUT_MS + CALL_TIMEOUT_MS
 const CODEX_START_GAP_MS = 5000
 const CODEX_START = 'last-codex-start'
+const LEAVE_CALL_MS = 300
 let discovery: Promise<RelayAddress> | undefined
 let announcedRelay: RelayAddress | null | undefined
+let lastRelay: RelayAddress | undefined
 
 type ShowProgress = (text: string) => AsyncGenerator<TurnStepThinkingChunk, void>
 
@@ -40,7 +42,7 @@ export async function findRelay($: EngineInterface, signal?: AbortSignal): Promi
   const pending = discoverRelay($, signal)
   discovery = pending
   try {
-    return await pending
+    return lastRelay = await pending
   } finally {
     discovery = undefined
   }
@@ -53,6 +55,8 @@ export function relayAnnounced(value: RelayAddress | 'launching' | null): void {
 async function discoverRelay($: EngineInterface, signal?: AbortSignal): Promise<RelayAddress> {
   const { value, version } = await $.state.get(RELAY)
   if (value && value !== 'launching' && await healthy($, value)) return value
+  if (!value && lastRelay && await healthy($, lastRelay) &&
+      (await $.state.set(RELAY, lastRelay, { ifVersion: version })).isSet) return lastRelay
   if (value === 'launching' || !(await $.state.set(RELAY, 'launching', { ifVersion: version })).isSet) {
     while (announcedRelay === undefined) await $.clock.sleep(75, { signal })
     if (announcedRelay === null) throw new Error('the relay launcher failed')
@@ -132,6 +136,15 @@ export async function* takeSlot(
 export async function releaseSlot($: EngineInterface, relay: RelayAddress, id: string): Promise<TurnStopResponse> {
   const request: SlotReleaseRequest = { id }
   return stoppedTurn(await relayCall($, relay, '/slots/release', request))
+}
+
+export async function leaveTurn($: EngineInterface, lease: TurnLease, id: string): Promise<void> {
+  const request: SlotReleaseRequest = { id }
+  // Do not wait for the stop: session.end gives all hooks 1.5 s together, and the relay finishes it after the caller gives up.
+  await Promise.allSettled([
+    relayCall($, lease.relay, '/slots/release', request, LEAVE_CALL_MS),
+    ...(lease.phase === 'codex' ? [relayCall($, lease.relay, `/turns/${encodeURIComponent(id)}/stop`, {}, LEAVE_CALL_MS)] : []),
+  ])
 }
 
 export async function startTurn(

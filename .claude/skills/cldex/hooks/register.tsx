@@ -1,6 +1,6 @@
 import type {
-  AgentInfo, AgentSpawnResult, Color, CommandRunResult, EngineInterface, PaneOpenArgs, Register, RenderInput, SessionSendResult,
-  Timer, TurnStepChunk, TurnStepInput, TurnStepResult, TurnStepThinkingChunk, UiPressArgument,
+  AgentInfo, AgentSpawnResult, Color, CommandRunResult, EngineInterface, PaneOpenArgs, Register, RenderInput, SessionLoadInput,
+  SessionSendResult, Timer, TurnStepChunk, TurnStepInput, TurnStepResult, TurnStepThinkingChunk, UiPressArgument,
 } from 'claude-code'
 import type { TurnState } from '../relay/api'
 import type { RelayRunner, Tier } from '../relay/api'
@@ -8,15 +8,15 @@ import type { HostCapabilities, Kind, PickerRow, PickerState, PromptText, Runner
 import { refreshMessages, registerMessages, selectWorker, updateMessages } from './messages'
 import {
   claudeRequestDifferences, claudeRise, displayModel, EFFORT_COLORS, ELAPSED_COLUMNS, KIND_COLORS, MODEL_COLORS, RISE_MS,
-  RUNNER_COLORS, speedWord, TOKEN_COLUMNS, tokenText, workerElapsed,
+  RUNNER_COLORS, speedText, speedWord, TOKEN_COLUMNS, tokenText, workerElapsed,
 } from './appearance'
-import { promptTexts, relayInput } from './conversation'
+import { type ApiMessages, hasInterruptNotice, promptTexts, relayInput } from './conversation'
 import {
   createPickerState, hasMix, isPickerRow, PICKER_COLUMNS, PICKER_ROWS, renderPicker, savePickerMix,
   stepPickerValue,
 } from './picker'
 import {
-  claimCodexStart, errorText, findRelay, readTurn, relayAnnounced, releaseSlot, RelayHttpError,
+  claimCodexStart, errorText, findRelay, leaveTurn, readTurn, relayAnnounced, releaseSlot, RelayHttpError,
   RelayUnavailable, startTurn, steerTurn, stopTurn, takeSlot,
 } from './relay-client'
 import {
@@ -41,8 +41,10 @@ const RULES_HASH = { plugin: 'cldex', key: 'rulesHash' } as const
 const PENDING_ACTIVATION = { plugin: 'cldex', key: 'pendingActivation' } as const
 const ORIGINAL_LIMIT = { plugin: 'cldex', key: 'originalLimit' } as const
 const COMPUTER_SPAWN = { plugin: 'cldex', key: 'computerSpawn' } as const
+const STOPPED_ON_LEAVE = { plugin: 'cldex', key: 'stoppedOnLeave' } as const
 const VIEW_MESSAGE_TOAST = { place: 'bar', key: 'cldex-worker-message' } as const
 const STOPPED_WORKER_MESSAGE = '워커가 중지되었거나 종료되어 메시지를 보내지 못했습니다.'
+const UNRECOGNIZED_INTERRUPT = 'cldex가 Claude Code의 중단 알림을 알아보지 못했습니다. 중지된 지시가 워커에 다시 전달되었을 수 있습니다.'
 const BAND_REFUSALS: Record<Refused['refused'], string> = {
   runner: 'cldex 설정이 다른 러너로 바뀌어 메시지를 보내지 않았습니다.',
   off: 'cldex가 꺼져 있어 메시지를 보내지 않았습니다.',
@@ -88,6 +90,8 @@ export const register: Register = on => {
   registerMessages(on)
   const registrations: (() => Promise<void>)[] = []
   const assigning = new Set<Promise<SpawnAssignment>>()
+  const leftWorkers = new Set<string>()
+  let isLeaving = false
   let rulesPrompts = 0
   let activePicker: PickerState | null = null
   let pendingFocusSync: PickerRow | null = null
@@ -111,9 +115,19 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('session.load', async ($, e, next) => {
+    isLeaving = leavesConversation(e, await $.session.id())
+    try {
+      return await next(e)
+    } finally {
+      isLeaving = false
+    }
+  })
+
   on('session.end', async ($, e, next) => {
     activePicker = null
     clearFocusSync()
+    if (isLeaving) await stopLeftWorkers($, leftWorkers)
     if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'unload') {
       await configure($, fallbackSelection(hostCapabilities(undefined)), registrations)
     }
@@ -128,6 +142,19 @@ export const register: Register = on => {
     if (result.value?.isSet && isSelection(value)) await configure($, value, registrations)
     return result
   })
+
+  on('state.set', { plugin: 'cldex', key: 'stoppedOnLeave' }, async ($, e, next) => {
+    const result = await next(e)
+    if (result.value?.isSet && next.origin.plugin === 'engine' && e.value) {
+      $.ui.toast(`이 대화를 떠날 때 cldex 워커 ${e.value}개를 중지했습니다. 메시지를 보내면 이어서 진행합니다.`)
+      await $.state.set(STOPPED_ON_LEAVE, null, { lasts: 'transcript' })
+    }
+    return result
+  })
+
+  on('agent.report', async (_, e, next) => e.status === 'stopped' && leftWorkers.delete(e.agentId)
+    ? { consumed: 'cldex stopped this worker when its conversation was left' }
+    : next(e))
 
   on('state.set', { plugin: 'cldex', key: 'relay' }, async (_, e, next) => {
     const result = await next(e)
@@ -352,6 +379,7 @@ export const register: Register = on => {
         await $.state.set(runRef, run)
       }
       const messages = await $.session.messages({ as: 'api', agentId: id })
+      if (!Array.isArray(messages)) throw new Error(messages.deny)
       const wakeRef = { plugin: 'cldex', key: 'wakeText', id } as const
       const { value: wake, version } = await $.state.get(wakeRef)
       const current = wake?.turnId === e.turnId ? wake : undefined
@@ -361,6 +389,7 @@ export const register: Register = on => {
       let { conversationId } = worker
       const input = relayInput(messages, conversationId, current?.text, prompts)
       if (!input.trim()) throw new Error('the worker has no new task text')
+      if (e.index === 0) await warnUnrecognizedInterrupt($, id, messages)
       const startedAt = assignment.runner === 'codex' && conversationId === null
         ? yield* claimCodexStart($, lease.relay, next.signal, showWaiting)
         : await $.clock.now()
@@ -379,9 +408,11 @@ export const register: Register = on => {
         computerUse: worker.kind === 'computer-use',
       })
       if ('kind' in started) return yield* answer(e, failureText(started.error, started.kind === 'app_server_exit'))
-      if (assignment.runner === 'codex' && (conversationId !== started.conversationId || assignment.tier !== started.tier)) {
+      const chosenTier = started.tier === tier ? undefined : tier
+      if (assignment.runner === 'codex' && (conversationId !== started.conversationId || assignment.tier !== started.tier ||
+          assignment.chosenTier !== chosenTier)) {
         await $.state.set(ref, {
-          ...worker, assignment: { ...assignment, tier: started.tier }, conversationId: started.conversationId,
+          ...worker, assignment: { ...assignment, tier: started.tier, chosenTier }, conversationId: started.conversationId,
         }, { lasts: 'transcript' })
       }
       if (next.signal.aborted) {
@@ -425,6 +456,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const id = e.agentId
     if (!id) return next(e)
+    await recordRelayTurnEnd($, id, e.isAborted)
     const wake = { plugin: 'cldex', key: 'wakeText', id } as const
     const { value, version } = await $.state.get(wake)
     if (value?.turnId === e.turnId) await $.state.set(wake, null, { ifVersion: version })
@@ -449,7 +481,7 @@ export const register: Register = on => {
     const worker = await selectWorker($, agentId)
     const runner = worker?.assignment.runner
     if (!agentId || e.props.hasSurvey) return next(e)
-    if ((runner !== 'codex' && runner !== 'gemini') || !await messageableAgent($, agentId)) return next(e)
+    if ((runner !== 'codex' && runner !== 'gemini') || !await listedAgent($, agentId)) return next(e)
     const { Input } = $.ui.resolve(e)
     return <Input key={agentId} label={RUNNER_NAMES[runner]} placeholder="워커에게 메시지 보내기" submitLabel="보내기"
       onSubmit={text => sendFromWorkerView($, agentId, runner, text)} />
@@ -604,6 +636,8 @@ export const register: Register = on => {
     const model = displayModel(assignment.model)
     const actual = await claudeRequestDifferences($, assignment, run, lastRequest)
     const speed = speedWord(tier)
+    const speedLabel = speedText(assignment)
+    const speedChange = speed === null ? speedLabel : speedLabel.slice(0, -speed.length)
     const hasClaudeUsage = assignment.runner === 'claude' && !run.waiting
     const tokens = tokenText(hasClaudeUsage ? tokenCount : Math.max(run.tokens, workerRecord(worker).geminiTokens ?? 0))
     const risenAt = hasClaudeUsage ? claudeRise(tokenSamples, now, run.startedAt, run.risenAt) : run.risenAt
@@ -611,10 +645,10 @@ export const register: Register = on => {
     const widths = { model: 0, effort: 0, speed: 0, kind: 0 }
     for (const { value: listed } of listedWorkers) {
       if (!listed) continue
-      const { model, effort, tier } = listed.assignment
+      const { model, effort } = listed.assignment
       widths.model = Math.max(widths.model, displayModel(model).length)
       widths.effort = Math.max(widths.effort, effort.length)
-      widths.speed = Math.max(widths.speed, speedWord(tier)?.length ?? 0)
+      widths.speed = Math.max(widths.speed, speedText(listed.assignment).length)
       widths.kind = Math.max(widths.kind, KINDS[listed.kind].title.length)
     }
     const elements = $.ui.resolve(e)
@@ -640,7 +674,8 @@ export const register: Register = on => {
           <Text color={EFFORT_COLORS[effort]} weight={effort === 'max' ? 'bold' : undefined}>{effort}</Text>
         </Box>
         {widths.speed > 0 && (
-          <Box width={widths.speed} flexShrink={0} marginRight={2}>
+          <Box width={widths.speed} flexDirection="row" flexShrink={0} marginRight={2}>
+            {speedChange && <Text>{speedChange}</Text>}
             {speed !== null && (Client === undefined ? <Text weight="bold">{speed}</Text> : (
               <Client key={id} module="./rainbow.tsx" props={speed} width={speed.length} height={1} />
             ))}
@@ -798,6 +833,28 @@ async function oneComputerUse<T>(
   }
 }
 
+function leavesConversation({ id, messages }: SessionLoadInput, current: string): boolean {
+  return messages === undefined ? id !== current : messages.length === 0 && id === undefined
+}
+
+async function stopLeftWorkers($: EngineInterface, leftWorkers: Set<string>): Promise<void> {
+  const left = (await $.agent.list()).filter(agent => kindOf(agent.type) !== undefined &&
+    (agent.taskStatus === 'running' || agent.taskStatus === 'pending' || agent.status === 'waiting'))
+  const workers = await Promise.all(left.map(async ({ id, status }) => ({
+    id, reportsStop: status !== 'waiting', lease: (await $.state.get({ plugin: 'cldex', key: 'lease', id })).value,
+  })))
+  for (const { id, reportsStop } of workers) if (reportsStop) leftWorkers.add(id)
+  const outcomes = await Promise.all(workers.map(async worker => {
+    const { deny, isError } = await $.tool.call({ tool: 'TaskStop', task_id: worker.id })
+    return { ...worker, isStopped: deny === undefined && !isError }
+  }))
+  for (const { id, isStopped } of outcomes) if (!isStopped) leftWorkers.delete(id)
+  const stopped = outcomes.filter(worker => worker.isStopped)
+  if (!stopped.length) return
+  await $.state.set(STOPPED_ON_LEAVE, stopped.length, { lasts: 'transcript' })
+  await Promise.all(stopped.map(({ id, lease }) => lease && leaveTurn($, lease, id)))
+}
+
 function spawnResult(result: AgentSpawnResult | Refused): AgentSpawnResult {
   return 'refused' in result ? { deny: result.deny } : result
 }
@@ -816,8 +873,8 @@ async function trackAssignment(
 async function sendFromWorkerView($: EngineInterface, agentId: string, runner: RelayRunner, text: string): Promise<void> {
   if (!text.trim()) return
   try {
-    if (!await messageableAgent($, agentId)) return $.ui.toast(STOPPED_WORKER_MESSAGE, VIEW_MESSAGE_TOAST)
-    const result = await routeWorkerMessage($, agentId, text, () => sendFromBand($, agentId, text))
+    const isStopped = (await listedAgent($, agentId))?.taskStatus === 'killed'
+    const result = await routeWorkerMessage($, agentId, text, () => sendFromBand($, agentId, text), !isStopped)
     if (!result.isDelivered) return $.ui.toast(result.reason, VIEW_MESSAGE_TOAST)
     $.ui.toast(result.channel === 'steer' ? `실행 중인 ${RUNNER_NAMES[runner]} 턴에 메시지를 전달했습니다.`
       : 'Claude Code로 보냈습니다. 유휴 워커를 깨우거나 다음 턴까지 대기합니다.', VIEW_MESSAGE_TOAST)
@@ -827,7 +884,7 @@ async function sendFromWorkerView($: EngineInterface, agentId: string, runner: R
 }
 
 async function sendFromBand($: EngineInterface, agentId: string, text: string): Promise<SessionSendResult> {
-  const agent = await messageableAgent($, agentId)
+  const agent = await listedAgent($, agentId)
   if (!agent) return { isDelivered: false, reason: STOPPED_WORKER_MESSAGE }
   const send = () => $.session.send({ to: { agentId }, text })
   if (agent.taskStatus === 'running' || agent.taskStatus === 'pending') return send()
@@ -840,13 +897,13 @@ async function sendFromBand($: EngineInterface, agentId: string, text: string): 
 type RoutedMessage = { isDelivered: true; channel: 'steer' | 'native' } | Extract<SessionSendResult, { isDelivered: false }>
 
 async function routeWorkerMessage(
-  $: EngineInterface, id: string, text: string, deliver: () => Promise<SessionSendResult>,
+  $: EngineInterface, id: string, text: string, deliver: () => Promise<SessionSendResult>, canSteer = true,
 ): Promise<RoutedMessage> {
   const lease = (await $.state.get({ plugin: 'cldex', key: 'lease', id }).catch(() => undefined))?.value
   const worker = lease?.phase === 'gemini'
     ? (await $.state.get({ plugin: 'cldex', key: 'worker', id }).catch(() => undefined))?.value
     : undefined
-  if (lease && lease.phase !== 'slot' && worker?.outputSchema == null) {
+  if (canSteer && lease && lease.phase !== 'slot' && worker?.outputSchema == null) {
     const steer = await steerTurn($, lease.relay, lease.phase, id, text)
     if (steer.status === 'accepted') return { isDelivered: true, channel: 'steer' }
     if (steer.status === 'uncertain') return { isDelivered: false, reason: steer.reason }
@@ -855,8 +912,8 @@ async function routeWorkerMessage(
   return result.isDelivered ? { isDelivered: true, channel: 'native' } : result
 }
 
-async function messageableAgent($: EngineInterface, id: string): Promise<AgentInfo | undefined> {
-  return (await $.agent.list()).find(agent => agent.id === id && agent.taskStatus !== 'killed')
+async function listedAgent($: EngineInterface, id: string): Promise<AgentInfo | undefined> {
+  return (await $.agent.list()).find(agent => agent.id === id)
 }
 
 async function isCldexAgent($: EngineInterface, id: string): Promise<boolean> {
@@ -887,6 +944,19 @@ async function rememberGeminiConversation(
       ...worker, conversationId, ...(higher && { geminiTokens: tokens }),
     }, { ifVersion: version, lasts: 'transcript' })).isSet) return
   }
+}
+
+async function recordRelayTurnEnd($: EngineInterface, id: string, isAborted: boolean): Promise<void> {
+  const { value: worker } = await $.state.get({ plugin: 'cldex', key: 'worker', id })
+  if (worker && worker.assignment.runner !== 'claude') {
+    await $.state.set({ plugin: 'cldex', key: 'lastTurnAborted', id }, isAborted)
+  }
+}
+
+async function warnUnrecognizedInterrupt($: EngineInterface, id: string, messages: ApiMessages): Promise<void> {
+  if (!(await $.state.get({ plugin: 'cldex', key: 'lastTurnAborted', id })).value || hasInterruptNotice(messages)) return
+  $.ui.toast(UNRECOGNIZED_INTERRUPT)
+  $.ui.log(`${UNRECOGNIZED_INTERRUPT} (${id})`, { to: 'debug' })
 }
 
 async function finishLease($: EngineInterface, id: string, turnId: string, shouldStop: boolean): Promise<void> {

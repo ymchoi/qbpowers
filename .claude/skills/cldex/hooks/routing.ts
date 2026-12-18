@@ -75,7 +75,7 @@ type ClaudeColumn = 'claude' | 'claude-light' | 'claude-lighter' | 'claude-max'
 type GeminiColumn = 'gemini' | 'gemini-light' | 'gemini-lighter' | 'gemini-max'
 type RouteKind = Exclude<Kind, 'light-review' | 'slop-review'>
 const CODEX_MODELS = { astra: 'gpt-6.3-astra', sol: 'gpt-6.2-sol' } as const
-const GEMINI_MODELS = { hydro: 'gemini-4-hydrogen', neon: 'gemini-4-neon', carbon: 'gemini-4-carbon' } as const
+const GEMINI_MODELS = { helium: 'gemini-helium', neon: 'gemini-4-neon', carbon: 'gemini-4-carbon' } as const
 type CodexRoute = [keyof typeof CODEX_MODELS, Effort]
 type ClaudeRoute = ['opus' | 'fable', Effort]
 type GeminiRoute = [keyof typeof GEMINI_MODELS, GeminiEffort]
@@ -99,12 +99,12 @@ const CLAUDE_ROUTES: Record<RouteKind, Record<ClaudeColumn, ClaudeRoute>> = {
   'computer-use': { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'high'],  'claude-max': ['opus', 'high'] },
 }
 const GEMINI_ROUTES: Record<Exclude<RouteKind, 'computer-use'>, Record<GeminiColumn, GeminiRoute>> = {
-  hard:          { 'gemini-lighter': ['neon', 'high'],  'gemini-light': ['neon', 'xhigh'],  gemini: ['carbon', 'high'], 'gemini-max': ['carbon', 'high'] },
-  'deep-review': { 'gemini-lighter': ['hydro', 'xhigh'], 'gemini-light': ['neon', 'high'],  gemini: ['neon', 'xhigh'],  'gemini-max': ['carbon', 'high'] },
-  writing:       { 'gemini-lighter': ['hydro', 'high'],  'gemini-light': ['hydro', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
-  general:       { 'gemini-lighter': ['hydro', 'high'],  'gemini-light': ['hydro', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
-  research:      { 'gemini-lighter': ['neon', 'xhigh'],  'gemini-light': ['neon', 'xhigh'],  gemini: ['neon', 'xhigh'],  'gemini-max': ['neon', 'xhigh'] },
-  simple:        { 'gemini-lighter': ['hydro', 'high'],  'gemini-light': ['hydro', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
+  hard:          { 'gemini-lighter': ['neon', 'high'],    'gemini-light': ['neon', 'xhigh'],   gemini: ['carbon', 'high'], 'gemini-max': ['carbon', 'high'] },
+  'deep-review': { 'gemini-lighter': ['helium', 'xhigh'], 'gemini-light': ['neon', 'high'],    gemini: ['neon', 'xhigh'],  'gemini-max': ['carbon', 'high'] },
+  writing:       { 'gemini-lighter': ['helium', 'high'],  'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
+  general:       { 'gemini-lighter': ['helium', 'high'],  'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
+  research:      { 'gemini-lighter': ['neon', 'xhigh'],   'gemini-light': ['neon', 'xhigh'],   gemini: ['neon', 'xhigh'],  'gemini-max': ['neon', 'xhigh'] },
+  simple:        { 'gemini-lighter': ['helium', 'high'],  'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
 }
 export const TIERS = { normal: 'default', fast: 'priority', ultrafast: 'ultrafast' } as const
 export const RUNNERS = ['codex', 'claude', 'gemini'] as const satisfies readonly Runner[]
@@ -226,7 +226,7 @@ export function assign(
 }
 
 export function resumedAssignment(kind: Kind, kept: Assignment, current: Assignment): Assignment | { deny: string } {
-  if (kept.runner === 'codex' && current.runner === 'codex') return { ...current, tier: kept.tier }
+  if (kept.runner === 'codex' && current.runner === 'codex') return { ...current, tier: kept.tier, chosenTier: kept.chosenTier }
   if (kept.runner === current.runner) return current
   return {
     deny: `The user changed the cldex setting: cldex:${kind} now runs on ${assignmentText(current)}, and this worker runs on ${assignmentText(kept)}, which cannot move to ${RUNNER_NAMES[current.runner]}. Start a new cldex:${kind} worker for this task now and give it the context it needs.`,

@@ -8,7 +8,7 @@ import {
 } from './routing'
 import { hasAnyCodex, headerValue, MODES, SPEEDS } from './settings'
 
-export const PICKER_COLUMNS = 50
+export const PICKER_COLUMNS = 51
 export const PICKER_ROWS = 20
 
 const RUNNER_COLUMN_WIDTH = 12
