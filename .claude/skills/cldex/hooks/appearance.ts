@@ -3,7 +3,7 @@ import type { Assignment, ClaudeModel, CodexTier, Effort, Kind, Speed, WorkerRun
 
 export const MODEL_COLORS = new Map<string, Color>([
   ['astra', '#af87ff'], ['sol', '#5fafff'], ['terra', '#5fc86e'],
-  ['fable', '#ff87af'], ['opus', '#d77758'], ['sonnet', 'claude'], ['haiku', '#f0b270'],
+  ['fable', '#ff87af'], ['opus', '#d77758'], ['sonnet', '#ff87af'], ['haiku', '#f0b270'],
   ['helium', '#5fd7d7'], ['hydro', '#5fd7d7'], ['neon', '#af87ff'], ['carbon', '#c8d2dc'],
 ])
 
@@ -36,8 +36,8 @@ export function displayModel(model: Assignment['model']): string {
 async function claudeAliasId($: EngineInterface, model: ClaudeModel): Promise<string> {
   switch (model) {
     case 'fable': return await $.env.get('ANTHROPIC_DEFAULT_FABLE_MODEL') || 'claude-fable-5-2'
-    case 'opus': return await $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL') || 'claude-opus-5-5'
-    case 'sonnet': return await $.env.get('ANTHROPIC_DEFAULT_SONNET_MODEL') || 'claude-sonnet-5-5'
+    case 'opus': return await $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL') || 'claude-opus-5-6'
+    case 'sonnet': return await $.env.get('ANTHROPIC_DEFAULT_SONNET_MODEL') || 'claude-sonnet-5-6'
     case 'haiku': return await $.env.get('ANTHROPIC_DEFAULT_HAIKU_MODEL') || 'claude-haiku-5-5'
   }
 }

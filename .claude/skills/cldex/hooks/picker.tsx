@@ -8,10 +8,10 @@ import {
 } from './routing'
 import { hasAnyCodex, headerValue, MODES, SPEEDS } from './settings'
 
-export const PICKER_COLUMNS = 51
+export const PICKER_COLUMNS = 53
 export const PICKER_ROWS = 20
 
-const RUNNER_COLUMN_WIDTH = 12
+const RUNNER_COLUMN_WIDTH = 13
 
 const CARET_COLOR = '#d77758'
 const SAVED_COLOR = '#b5cd9e'

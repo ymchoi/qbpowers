@@ -23,7 +23,7 @@ AGENTS.md, CLAUDE.md   개인 프로젝트에서 쓰는 규칙. 참고용이다.
 
 `/cldex`로 설정을 고르면 Claude 메인 에이전트는 그 세션에서 일을 종류별로 나누어 워커에게 맡긴다. Claude는 사용자와 대화하며 일을 조율하고, 워커가 실제 작업을 한다.
 
-Claude 워커는 `opus`, `fable` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`, `sol`이다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `helium`, `neon`, `carbon`이다.
+Claude 워커는 `opus`, `sonnet` 서브에이전트다. Codex 워커는 codex app-server로 실행하는 `astra`, `sol`이다. Gemini 워커는 Antigravity CLI(`agy`)로 실행하는 `helium`, `neon`이다.
 
 ### 설정
 
@@ -58,35 +58,35 @@ cldex를 켜면 Claude는 워커에게 시킬 일의 종류를 고르고, cldex�
 
 | 일 | claude-lighter | claude-light | claude | claude-max |
 |---|---|---|---|---|
-| Hard | opus high | opus xhigh | opus max | fable max |
-| Deep Review | opus high | opus high | opus xhigh | opus max |
-| Writing | opus medium | opus high | opus xhigh | opus max |
-| General | opus medium | opus high | opus xhigh | opus max |
-| Research | opus high | opus xhigh | opus max | opus max |
-| Simple | opus medium | opus high | opus high | opus xhigh |
-| Computer Use | opus medium | opus high | opus high | opus high |
+| Hard | opus high | opus xhigh | opus max | opus max |
+| Deep Review | sonnet medium | opus high | opus xhigh | opus max |
+| Writing | sonnet low | sonnet medium | opus high | opus xhigh |
+| General | sonnet low | sonnet medium | opus high | opus xhigh |
+| Research | sonnet xhigh | sonnet xhigh | opus xhigh | opus max |
+| Simple | sonnet low | sonnet low | sonnet medium | opus high |
+| Computer Use | sonnet medium | sonnet medium | sonnet medium | sonnet medium |
 
 #### Codex 워커만 사용
 
 | 일 | codex-lighter | codex-light (추천) | codex | codex-max |
 |---|---|---|---|---|
-| Hard | sol max | astra high | astra xhigh | astra max |
-| Deep Review | sol xhigh | astra medium | astra high | astra xhigh |
-| Writing | sol high | astra medium | astra medium | astra high |
-| General | sol high | astra medium | astra medium | astra high |
-| Research | sol max | astra xhigh | astra xhigh | astra xhigh |
-| Simple | sol medium | astra medium | astra medium | astra medium |
-| Computer Use | sol medium | astra medium | astra medium | astra medium |
+| Hard | sol max | astra xhigh | astra max | astra max |
+| Deep Review | sol xhigh | sol max | astra xhigh | astra max |
+| Writing | sol high | sol xhigh | astra high | astra xhigh |
+| General | sol high | sol xhigh | astra high | astra xhigh |
+| Research | sol max | sol max | astra xhigh | astra max |
+| Simple | sol medium | sol high | astra medium | astra high |
+| Computer Use | sol medium | sol medium | astra medium | astra medium |
 
 #### Gemini 워커 중심
 
 | 일 | gemini-lighter | gemini-light | gemini | gemini-max |
 |---|---|---|---|---|
-| Hard | neon high | neon xhigh | carbon high | carbon high |
-| Deep Review | helium xhigh | neon high | neon xhigh | carbon high |
+| Hard | neon high | neon xhigh | neon xhigh | neon xhigh |
+| Deep Review | helium xhigh | neon high | neon xhigh | neon xhigh |
 | Writing | helium high | helium xhigh | neon high | neon xhigh |
 | General | helium high | helium xhigh | neon high | neon xhigh |
-| Research | neon xhigh | neon xhigh | neon xhigh | neon xhigh |
+| Research | helium xhigh | helium xhigh | neon xhigh | neon xhigh |
 | Simple | helium high | helium xhigh | neon high | neon xhigh |
 
 ## context-doc

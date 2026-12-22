@@ -75,36 +75,36 @@ type ClaudeColumn = 'claude' | 'claude-light' | 'claude-lighter' | 'claude-max'
 type GeminiColumn = 'gemini' | 'gemini-light' | 'gemini-lighter' | 'gemini-max'
 type RouteKind = Exclude<Kind, 'light-review' | 'slop-review'>
 const CODEX_MODELS = { astra: 'gpt-6.3-astra', sol: 'gpt-6.2-sol' } as const
-const GEMINI_MODELS = { helium: 'gemini-helium', neon: 'gemini-4-neon', carbon: 'gemini-4-carbon' } as const
+const GEMINI_MODELS = { helium: 'gemini-helium', neon: 'gemini-4-neon' } as const
 type CodexRoute = [keyof typeof CODEX_MODELS, Effort]
-type ClaudeRoute = ['opus' | 'fable', Effort]
+type ClaudeRoute = ['opus' | 'sonnet', Effort]
 type GeminiRoute = [keyof typeof GEMINI_MODELS, GeminiEffort]
 const PRESET_COMPUTER_USE_ROUTE: CodexRoute = ['astra', 'medium']
 const CODEX_ROUTES: Record<RouteKind, Record<CodexColumn, CodexRoute>> = {
-  hard:           { 'codex-lighter': ['sol', 'max'],    'codex-light': ['astra', 'high'],   codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'max'] },
-  'deep-review':  { 'codex-lighter': ['sol', 'xhigh'],  'codex-light': ['astra', 'medium'], codex: ['astra', 'high'],   'codex-max': ['astra', 'xhigh'] },
-  writing:        { 'codex-lighter': ['sol', 'high'],   'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'high'] },
-  general:        { 'codex-lighter': ['sol', 'high'],   'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'high'] },
-  research:       { 'codex-lighter': ['sol', 'max'],    'codex-light': ['astra', 'xhigh'],  codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'xhigh'] },
-  simple:         { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'medium'] },
-  'computer-use': { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['astra', 'medium'], codex: ['astra', 'medium'], 'codex-max': ['astra', 'medium'] },
+  hard:           { 'codex-lighter': ['sol', 'max'],    'codex-light': ['astra', 'xhigh'], codex: ['astra', 'max'],    'codex-max': ['astra', 'max'] },
+  'deep-review':  { 'codex-lighter': ['sol', 'xhigh'],  'codex-light': ['sol', 'max'],     codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'max'] },
+  writing:        { 'codex-lighter': ['sol', 'high'],   'codex-light': ['sol', 'xhigh'],   codex: ['astra', 'high'],   'codex-max': ['astra', 'xhigh'] },
+  general:        { 'codex-lighter': ['sol', 'high'],   'codex-light': ['sol', 'xhigh'],   codex: ['astra', 'high'],   'codex-max': ['astra', 'xhigh'] },
+  research:       { 'codex-lighter': ['sol', 'max'],    'codex-light': ['sol', 'max'],     codex: ['astra', 'xhigh'],  'codex-max': ['astra', 'max'] },
+  simple:         { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['sol', 'high'],    codex: ['astra', 'medium'], 'codex-max': ['astra', 'high'] },
+  'computer-use': { 'codex-lighter': ['sol', 'medium'], 'codex-light': ['sol', 'medium'],  codex: ['astra', 'medium'], 'codex-max': ['astra', 'medium'] },
 }
 const CLAUDE_ROUTES: Record<RouteKind, Record<ClaudeColumn, ClaudeRoute>> = {
-  hard:           { 'claude-lighter': ['opus', 'high'],   'claude-light': ['opus', 'xhigh'], claude: ['opus', 'max'],   'claude-max': ['fable', 'max'] },
-  'deep-review':  { 'claude-lighter': ['opus', 'high'],   'claude-light': ['opus', 'high'],  claude: ['opus', 'xhigh'], 'claude-max': ['opus', 'max'] },
-  writing:        { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'xhigh'], 'claude-max': ['opus', 'max'] },
-  general:        { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'xhigh'], 'claude-max': ['opus', 'max'] },
-  research:       { 'claude-lighter': ['opus', 'high'],   'claude-light': ['opus', 'xhigh'], claude: ['opus', 'max'],   'claude-max': ['opus', 'max'] },
-  simple:         { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'high'],  'claude-max': ['opus', 'xhigh'] },
-  'computer-use': { 'claude-lighter': ['opus', 'medium'], 'claude-light': ['opus', 'high'],  claude: ['opus', 'high'],  'claude-max': ['opus', 'high'] },
+  hard:           { 'claude-lighter': ['opus', 'high'],     'claude-light': ['opus', 'xhigh'],    claude: ['opus', 'max'],      'claude-max': ['opus', 'max'] },
+  'deep-review':  { 'claude-lighter': ['sonnet', 'medium'], 'claude-light': ['opus', 'high'],     claude: ['opus', 'xhigh'],    'claude-max': ['opus', 'max'] },
+  writing:        { 'claude-lighter': ['sonnet', 'low'],    'claude-light': ['sonnet', 'medium'], claude: ['opus', 'high'],     'claude-max': ['opus', 'xhigh'] },
+  general:        { 'claude-lighter': ['sonnet', 'low'],    'claude-light': ['sonnet', 'medium'], claude: ['opus', 'high'],     'claude-max': ['opus', 'xhigh'] },
+  research:       { 'claude-lighter': ['sonnet', 'xhigh'],  'claude-light': ['sonnet', 'xhigh'],  claude: ['opus', 'xhigh'],    'claude-max': ['opus', 'max'] },
+  simple:         { 'claude-lighter': ['sonnet', 'low'],    'claude-light': ['sonnet', 'low'],    claude: ['sonnet', 'medium'], 'claude-max': ['opus', 'high'] },
+  'computer-use': { 'claude-lighter': ['sonnet', 'medium'], 'claude-light': ['sonnet', 'medium'], claude: ['sonnet', 'medium'], 'claude-max': ['sonnet', 'medium'] },
 }
 const GEMINI_ROUTES: Record<Exclude<RouteKind, 'computer-use'>, Record<GeminiColumn, GeminiRoute>> = {
-  hard:          { 'gemini-lighter': ['neon', 'high'],    'gemini-light': ['neon', 'xhigh'],   gemini: ['carbon', 'high'], 'gemini-max': ['carbon', 'high'] },
-  'deep-review': { 'gemini-lighter': ['helium', 'xhigh'], 'gemini-light': ['neon', 'high'],    gemini: ['neon', 'xhigh'],  'gemini-max': ['carbon', 'high'] },
-  writing:       { 'gemini-lighter': ['helium', 'high'],  'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
-  general:       { 'gemini-lighter': ['helium', 'high'],  'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
-  research:      { 'gemini-lighter': ['neon', 'xhigh'],   'gemini-light': ['neon', 'xhigh'],   gemini: ['neon', 'xhigh'],  'gemini-max': ['neon', 'xhigh'] },
-  simple:        { 'gemini-lighter': ['helium', 'high'],  'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],   'gemini-max': ['neon', 'xhigh'] },
+  hard:          { 'gemini-lighter': ['neon', 'high'],     'gemini-light': ['neon', 'xhigh'],   gemini: ['neon', 'xhigh'], 'gemini-max': ['neon', 'xhigh'] },
+  'deep-review': { 'gemini-lighter': ['helium', 'xhigh'],  'gemini-light': ['neon', 'high'],    gemini: ['neon', 'xhigh'], 'gemini-max': ['neon', 'xhigh'] },
+  writing:       { 'gemini-lighter': ['helium', 'high'],   'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],  'gemini-max': ['neon', 'xhigh'] },
+  general:       { 'gemini-lighter': ['helium', 'high'],   'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],  'gemini-max': ['neon', 'xhigh'] },
+  research:      { 'gemini-lighter': ['helium', 'xhigh'],  'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'xhigh'], 'gemini-max': ['neon', 'xhigh'] },
+  simple:        { 'gemini-lighter': ['helium', 'high'],   'gemini-light': ['helium', 'xhigh'], gemini: ['neon', 'high'],  'gemini-max': ['neon', 'xhigh'] },
 }
 export const TIERS = { normal: 'default', fast: 'priority', ultrafast: 'ultrafast' } as const
 export const RUNNERS = ['codex', 'claude', 'gemini'] as const satisfies readonly Runner[]
