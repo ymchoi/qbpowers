@@ -1,4 +1,26 @@
 {
-  "extends": "./.claude-plugin/types/tsconfig.json",
-  "include": [".claude-plugin/types", "hooks", "types", "tests"]
+  "compilerOptions": {
+    "strict": true,
+    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "target": "es2023",
+    "lib": [
+      "es2023"
+    ],
+    "types": [],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react",
+    "jsxFactory": "h",
+    "jsxFragmentFactory": "Fragment"
+  },
+  "files": [
+    ".claude-plugin/types/claude-code/index.d.ts"
+  ],
+  "include": [
+    "hooks",
+    "types",
+    "tests"
+  ]
 }

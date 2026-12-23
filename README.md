@@ -6,12 +6,13 @@
 |---|---|
 | [cldex](#cldex) | 메인 에이전트가 일을 종류별로 나누어 Claude, Codex, Gemini 워커에게 맡긴다. |
 | [context-doc](#context-doc) | 대화 내용이 압축된 뒤에도 에이전트가 작업을 이어 가도록 자동으로 프로젝트 문서를 관리한다. |
+| [cc-compact-view](#cc-compact-view) | 이어진 도구 호출을 한 줄로 접어 보여 준다. |
 | [backbrief](#backbrief) | 사용자의 목표와 풀려는 문제를 에이전트가 자기 말로 다시 정리한다. |
 | [freeze](#freeze) | `.temp_files/` 밖의 파일을 만들거나 고치거나 지우지 못하게 한다. |
 | [grill-me](#grill-me) | 사용자가 하려는 일을 에이전트가 제대로 이해할 때까지 사용자에게 한 번에 하나씩 질문한다. |
 | [wait-what](#wait-what) | 직전 답변을 쉬운 한국어로 다시 설명하도록 한다. |
 
-스킬은 명령을 직접 입력할 때만 실행된다.
+cc-compact-view는 설치하면 바로 켜진다. 나머지 스킬은 명령을 직접 입력할 때만 실행된다.
 
 ```
 AGENTS.md, CLAUDE.md   개인 프로젝트에서 쓰는 규칙. 참고용이다. 위의 스킬들과 함께 쓰면 좋다.
@@ -107,6 +108,16 @@ cldex를 켜면 Claude는 워커에게 시킬 일의 종류를 고르고, cldex�
 
 문서는 영어로 관리된다. 영어로 쓰면 뜻이 틀리거나 모호해지는 곳만 한국어로 남긴다.
 
+## cc-compact-view
+
+Claude가 도구를 잇달아 호출하면 한 줄로 접어 보여 준다. 그 줄을 클릭하면 펼쳐지고, 다시 클릭하면 접힌다. 파일을 고친 결과도 한 줄로 줄인다.
+
+```
+/compact-view [on|off] # 켜거나 끈다. 생략하면 지금과 반대로 바꾼다.
+```
+
+도구 호출은 전체 화면 터미널에서만 접힌다.
+
 ## backbrief
 
 에이전트가 하려는 일을 제대로 이해했는지 확인할 때 `/backbrief`를 입력한다. Claude가 사용자의 목표와 풀려는 문제를 자기 말로 다시 정리한다.
@@ -156,7 +167,7 @@ Claude는 질문마다 추천 답과 짧은 이유를 제시한다. 추천할 �
 
 본인이 쓰는 에이전트에게 이 저장소를 알려주고, 본인의 환경에 맞게 설치해달라고 부탁하자. 요새는 다 이렇게 한다.
 
-- cldex는 프로젝트의 `.claude/skills/cldex/`나 `~/.claude/skills/cldex/`에 폴더째 둔다. Claude Code는 그 위치의 cldex를 스스로 불러온다.
+- cldex와 cc-compact-view는 프로젝트의 `.claude/skills/`나 `~/.claude/skills/`에 폴더째 둔다. Claude Code는 그 위치의 두 스킬을 스스로 불러온다.
 - context-doc은 프로젝트의 `.claude/skills/context-doc/`에만 둔다.
 - context-doc을 쓰려면 Claude Code가 `CLAUDE.md`와 함께 `AGENTS.md`도 읽도록 설정한다.
 - cldex와 context-doc을 쓰려면 Claude Code가 쓰는 PATH에 Node 26이 있어야 한다.
@@ -166,4 +177,4 @@ Claude는 질문마다 추천 답과 짧은 이유를 제시한다. 추천할 �
 
 ## 라이선스
 
-grill-me와 wait-what을 뺀 모든 파일은 [Unlicense](LICENSE)(퍼블릭 도메인)로 공개한다. 이 두 스킬은 [mattpocock/skills](https://github.com/mattpocock/skills)의 스킬을 고친 것이라 MIT 라이선스를 따른다. 두 스킬을 복사해 쓸 때는 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)의 고지도 함께 둔다.
+grill-me, wait-what, cc-compact-view를 뺀 모든 파일은 [Unlicense](LICENSE)(퍼블릭 도메인)로 공개한다. grill-me와 wait-what은 [mattpocock/skills](https://github.com/mattpocock/skills)의 스킬을 고친 것이라 MIT 라이선스를 따른다. 두 스킬을 복사해 쓸 때는 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)의 고지도 함께 둔다. cc-compact-view는 폴더 안의 [LICENSE](.claude/skills/cc-compact-view/LICENSE)(MIT)를 따른다.

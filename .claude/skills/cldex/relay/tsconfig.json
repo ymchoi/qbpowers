@@ -1,14 +1,24 @@
 {
   "compilerOptions": {
+    "strict": true,
+    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
     "target": "ESNext",
     "module": "NodeNext",
-    "lib": ["ESNext"],
-    "types": ["node"],
-    "noEmit": true,
-    "strict": true,
+    "lib": [
+      "ESNext"
+    ],
+    "types": [
+      "node"
+    ],
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["*.ts", "tests/**/*.ts", "tests/**/*.mts"]
+  "include": [
+    "*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.mts"
+  ]
 }

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "lib": [
+      "es2023"
+    ],
+    "jsx": "react",
+    "jsxFactory": "h",
+    "jsxFragmentFactory": "Fragment"
+  },
+  "files": [
+    ".claude-plugin/types/claude-code/index.d.ts"
+  ],
+  "include": [
+    "hooks",
+    "types",
+    "tests"
+  ]
+}
