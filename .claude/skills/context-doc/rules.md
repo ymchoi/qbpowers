@@ -21,4 +21,4 @@ These rules are for the subproject whose `AGENTS.md` imports this file. Its docu
 - If a document says the code does one thing and the code does another, follow the code, and fix the document in the same change. If the code breaks a rule, keep the rule and tell the user.
 - Write every document in English. Keep Korean only where English would be wrong or ambiguous, not merely less familiar. Such places are rare; when unsure, write English. This rule is for documents only: talk to the user in the user's language.
 - The main session writes these documents itself and does not hand that to a subagent. A subagent corrects only a line that its own change made untrue.
-- The subproject's `ref/` holds only outside material that cannot be made again, and a document says why it is there. A design or plan that work in progress needs is a document in the subproject's `docs/`, deleted when that work ends.
+- The subproject's `ref/` holds material that would be impossible or costly to get again, and a document says why it is there. A design or plan that work in progress needs is a document in the subproject's `docs/`, deleted when that work ends.

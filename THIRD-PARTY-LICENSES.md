@@ -1,11 +1,10 @@
 # Third-Party Licenses
 
-The following skills are modified derivatives of skills from
-[mattpocock/skills](https://github.com/mattpocock/skills) and remain under the
-original MIT License:
+These skills from [mattpocock/skills](https://github.com/mattpocock/skills) retain the original MIT License.
 
-- `.claude/skills/grill-me`
-- `.claude/skills/wait-what`
+- `.claude/skills/grill-me` (modified)
+- `.claude/skills/wait-what` (modified)
+- `.claude/skills/writing-for-agents`
 
 ---
 
